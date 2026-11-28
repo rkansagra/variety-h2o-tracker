@@ -170,6 +170,9 @@ To set it up on a project:
 
 Without the API key the function answers "The assistant isn't set up yet (no API key)".
 
+Before changing the system prompt, the tools, or `ASSISTANT_MODEL`, run the evals
+(`npm run eval:assistant`, see `docs/DEVELOPMENT.md`). They need no Supabase project.
+
 ## 9) Nightly backups
 
 The free plan has no backups, so a GitHub Action dumps the app's tables every night as

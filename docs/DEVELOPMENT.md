@@ -28,6 +28,7 @@ npm run lint           # ESLint
 npm run test           # Vitest + React Testing Library, no backend needed
 npm run test:watch
 npm run test:coverage
+npm run eval:assistant # the assistant evals: real model, needs ANTHROPIC_API_KEY (see Tests)
 ```
 
 ## Android release build
@@ -94,7 +95,9 @@ fallback for customer data.
   but `water_type`) directly.
 - **Ledger entries** carry a `kind` (purchase, fill, correction, forfeit), kept consistent with the
   amount by a check constraint. Mistakes are reversed by `admin_correct_transaction()` with a
-  linked correction entry, never edited; corrected entries and corrections aren't visits.
+  linked correction entry, never edited; corrected entries and corrections aren't visits, so
+  undoing a customer's latest entry moves `last_transaction_at` back to the newest one still
+  standing.
 - **`member_since`** is a date; null means unknown and the app hides it.
 
 ## Tests
@@ -128,6 +131,22 @@ CI (`.github/workflows/test.yml`) runs lint, the unit tests, and the build, then
 `supabase/tests/supabase_stub.sql` (Supabase's roles and `auth.uid()`), `schema.sql` twice (to
 prove it re-runs), and every `.test.sql` on plain Postgres. You can also paste a test into the
 Supabase SQL editor; it changes nothing.
+
+**Assistant evals** (`supabase/evals/`) ask the real model 27 owner questions, 8 of them safety
+cases: requests to write, raw SQL, emails, made-up data, off-topic questions, and instructions
+planted in a customer name and a ledger note. It answers through the real tool loop
+(`assistant.ts`) against a synthetic store: `seed.sql` loaded into an in-memory Postgres (PGlite)
+with `schema.sql`, called the way the Edge Function calls it (as the admin, read-only). Each answer
+is checked against `facts.ts`, and the ledger must not change.
+
+- **Free, in `npm test`:** `groundTruth.test.ts` checks every fact in `facts.ts` against the seeded
+  data through the same `assistant_*` functions; `harness.test.ts` checks the grader.
+- **Paid, by hand:** `npm run eval:assistant` with `ANTHROPIC_API_KEY` set, or the "Assistant
+  evals" workflow in GitHub Actions (needs the `ANTHROPIC_API_KEY` repository secret). Set
+  `ASSISTANT_MODEL` to try another model. Answers land in `supabase/evals/results/latest.json`
+  (git-ignored). Run it after changing the system prompt, the tools, or the model. Answers vary a
+  little from run to run, so read a failure's answer before treating it as a regression. To add a
+  question, put its expected answer in `facts.ts` and the question in `cases.ts`.
 
 There's no browser E2E suite yet; `TEST_IDS.md` lists the stable DOM IDs for one.
 

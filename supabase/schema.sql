@@ -272,8 +272,10 @@ grant execute on function public.admin_adjust_gallons(uuid, integer, text) to au
 -- Admin-only: reverses one mistaken purchase or fill (say, 50 gallons rung up instead of 5) with a
 -- 'correction' entry linked to it and a required note saying why. Like admin_adjust_gallons(), it
 -- locks the customer's row, won't take the balance below zero, and writes the balance and the
--- entry together. A correction isn't a visit, so last_transaction_at is left alone. Each entry can
--- be corrected once; corrections and forfeits can't be corrected.
+-- entry together. A corrected entry isn't a visit, so last_transaction_at goes back to the newest
+-- purchase or fill that still stands (null if none does): undoing a customer's latest entry at the
+-- counter mustn't keep them "active". Each entry can be corrected once; corrections and forfeits
+-- can't be corrected.
 create or replace function public.admin_correct_transaction(p_transaction_id bigint, p_note text)
 returns public.profiles
 language plpgsql
@@ -323,7 +325,15 @@ begin
   end if;
 
   update public.profiles
-  set gallons = computed_balance
+  set gallons = computed_balance,
+      last_transaction_at = (
+        select max(t.created_at)
+        from public.gallon_transactions t
+        where t.user_profile_id = original.user_profile_id
+          and t.kind in ('purchase', 'fill')
+          and t.id <> original.id
+          and not exists (select 1 from public.gallon_transactions c where c.corrects_transaction_id = t.id)
+      )
   where id = original.user_profile_id
   returning * into updated_profile;
 
@@ -340,6 +350,24 @@ $$;
 
 revoke all on function public.admin_correct_transaction(bigint, text) from public, anon;
 grant execute on function public.admin_correct_transaction(bigint, text) to authenticated;
+
+-- Corrections made before the rule above left last_transaction_at on the corrected entry. Put it
+-- back on the newest purchase or fill that still stands, for customers with a correction only.
+update public.profiles p
+set last_transaction_at = latest.created_at
+from (
+  select pr.id, (
+    select max(t.created_at)
+    from public.gallon_transactions t
+    where t.user_profile_id = pr.id
+      and t.kind in ('purchase', 'fill')
+      and not exists (select 1 from public.gallon_transactions c where c.corrects_transaction_id = t.id)
+  ) as created_at
+  from public.profiles pr
+  where exists (select 1 from public.gallon_transactions c where c.user_profile_id = pr.id and c.kind = 'correction')
+) latest
+where p.id = latest.id
+  and p.last_transaction_at is distinct from latest.created_at;
 
 -- The app only ever runs as the `authenticated` role (a signed-in user) or unauthenticated
 -- for the public Menu/Locations tabs, which touch neither table. Lock the anon (logged-out)

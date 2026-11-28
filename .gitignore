@@ -46,3 +46,6 @@ MLWX*_catalog-*.csv
 ### OAuth client secrets (e.g. Google Cloud Console's downloaded client_secret_*.json) ###
 ### These belong in the Supabase Dashboard's provider config, never in git. ###
 client_secret_*.json
+
+# Assistant eval results (answers from the model; regenerated each run)
+supabase/evals/results/

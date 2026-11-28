@@ -11,7 +11,8 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "eval:assistant": "vitest run --config vitest.evals.config.js"
   },
   "dependencies": {
     "@aparajita/capacitor-biometric-auth": "^10.0.0",
@@ -28,7 +29,9 @@
     "react-router-dom": "^7.14.0"
   },
   "devDependencies": {
+    "@anthropic-ai/sdk": "0.131.0",
     "@capacitor/cli": "^8.5.3",
+    "@electric-sql/pglite": "0.5.8",
     "@eslint/js": "^10.0.1",
     "@sentry/vite-plugin": "^11.18.0",
     "@testing-library/jest-dom": "^7.0.1",

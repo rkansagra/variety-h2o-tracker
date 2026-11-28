@@ -1,0 +1,42 @@
+name: Assistant evals
+
+# Asks the "ask the ledger" assistant every question in supabase/evals/cases.ts
+# against a synthetic store, using the real model. Costs Anthropic API money (roughly a dollar a
+# run with Sonnet), so it only runs when started by hand: Actions > Assistant evals > Run workflow.
+# Needs the repository secret ANTHROPIC_API_KEY.
+on:
+  workflow_dispatch:
+    inputs:
+      model:
+        description: Model to evaluate (blank = the Edge Function's default)
+        required: false
+        default: ""
+
+jobs:
+  evals:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Check for the API key
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "::error::Add the ANTHROPIC_API_KEY repository secret first (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+      - run: npm run eval:assistant
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ASSISTANT_MODEL: ${{ inputs.model }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: assistant-eval-results
+          path: supabase/evals/results/latest.json
+          if-no-files-found: ignore

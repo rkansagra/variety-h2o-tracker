@@ -1,8 +1,8 @@
 -- Tests for ledger entry kinds and corrections (ROADMAP item C): admin_adjust_gallons() writes
 -- purchases and fills, admin_anonymize_customer() a forfeit, and admin_correct_transaction()
 -- reverses one purchase or fill with a linked correction -- admin-only, with a note, once, never
--- below zero. A check constraint keeps kind and amount consistent, corrections aren't visits, and
--- member_since is a date.
+-- below zero. A check constraint keeps kind and amount consistent, corrections aren't visits (undoing
+-- the latest entry moves the last visit back), and member_since is a date.
 --
 -- Self-contained and always rolled back, like the other tests: synthetic profiles use legacy
 -- IDs 990601+. Run it as the database owner. Success ends with one row: 'ledger tests passed'.
@@ -19,7 +19,8 @@ insert into public.profiles (id, auth_user_id, email, role, name, legacy_id, gal
 values
   ('00000000-0000-4000-a000-000000000601', '00000000-0000-4000-b000-000000000601', 'admin.ledger@example.com', 'admin', 'Admin Ledger', 990601, 0),
   ('00000000-0000-4000-a000-000000000602', '00000000-0000-4000-b000-000000000602', 'cust.ledger@example.com', 'user', 'Cust Ledger', 990602, 0),
-  ('00000000-0000-4000-a000-000000000603', null, 'gone.ledger@example.com', 'user', 'Gone Ledger', 990603, 30);
+  ('00000000-0000-4000-a000-000000000603', null, 'gone.ledger@example.com', 'user', 'Gone Ledger', 990603, 30),
+  ('00000000-0000-4000-a000-000000000604', null, null, 'user', 'Undo Ledger', 990604, 0);
 
 -- Expects `call` to raise exactly `message`.
 create function pg_temp.expect_error(call text, message text) returns void language plpgsql as $$
@@ -142,6 +143,83 @@ begin
 end $$;
 
 reset role;
+
+-- ---------- Undoing the latest entry moves the last visit back ----------
+-- A purchase 10 days ago and a fill 3 days ago (backdated as the table owner), then today's fill
+-- rung up by mistake. Each undo puts last_transaction_at on the newest entry still standing; with
+-- none left, the customer counts as never visited.
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-b000-000000000601","role":"authenticated"}', true);
+set local role authenticated;
+select public.admin_adjust_gallons('00000000-0000-4000-a000-000000000604', 20, null);
+select public.admin_adjust_gallons('00000000-0000-4000-a000-000000000604', -5, null);
+reset role;
+update public.gallon_transactions
+set created_at = case when kind = 'purchase' then now() - interval '10 days' else now() - interval '3 days' end
+where user_profile_id = '00000000-0000-4000-a000-000000000604';
+update public.profiles set last_transaction_at = now() - interval '3 days'
+where id = '00000000-0000-4000-a000-000000000604';
+
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-b000-000000000601","role":"authenticated"}', true);
+set local role authenticated;
+do $$
+declare
+  cust constant uuid := '00000000-0000-4000-a000-000000000604';
+  r public.profiles;
+  entry_id bigint;
+begin
+  r := public.admin_adjust_gallons(cust, -5, null);  -- the mistake
+  if r.last_transaction_at <> now() then raise exception 'FAIL a fill did not set the last visit'; end if;
+
+  select id into entry_id from public.gallon_transactions
+  where user_profile_id = cust and kind = 'fill' and created_at = now();
+  r := public.admin_correct_transaction(entry_id, 'Undone at the counter');
+  if r.last_transaction_at is distinct from now() - interval '3 days' then
+    raise exception 'FAIL undoing the latest fill left the last visit at %', r.last_transaction_at;
+  end if;
+
+  select id into entry_id from public.gallon_transactions
+  where user_profile_id = cust and kind = 'fill' and created_at = now() - interval '3 days';
+  r := public.admin_correct_transaction(entry_id, 'Wrong customer');
+  if r.last_transaction_at is distinct from now() - interval '10 days' then
+    raise exception 'FAIL undoing the fill 3 days ago left the last visit at %', r.last_transaction_at;
+  end if;
+  -- The assistant now sees the customer as away for a week.
+  if not exists (select 1 from public.assistant_customers_inactive_since(7, 100) where legacy_id = 990604) then
+    raise exception 'FAIL assistant still counts an undone fill as a visit';
+  end if;
+
+  select id into entry_id from public.gallon_transactions where user_profile_id = cust and kind = 'purchase';
+  r := public.admin_correct_transaction(entry_id, 'Never paid');
+  if r.last_transaction_at is not null or r.gallons <> 0 then
+    raise exception 'FAIL with every entry undone: last visit %, balance %', r.last_transaction_at, r.gallons;
+  end if;
+end $$;
+reset role;
+
+-- The backfill in schema.sql repairs a correction made under the old rule (last visit left on the
+-- corrected entry), and leaves everyone else alone.
+update public.profiles set last_transaction_at = now() where id = '00000000-0000-4000-a000-000000000604';
+update public.profiles p
+set last_transaction_at = latest.created_at
+from (
+  select pr.id, (
+    select max(t.created_at)
+    from public.gallon_transactions t
+    where t.user_profile_id = pr.id
+      and t.kind in ('purchase', 'fill')
+      and not exists (select 1 from public.gallon_transactions c where c.corrects_transaction_id = t.id)
+  ) as created_at
+  from public.profiles pr
+  where exists (select 1 from public.gallon_transactions c where c.user_profile_id = pr.id and c.kind = 'correction')
+) latest
+where p.id = latest.id
+  and p.last_transaction_at is distinct from latest.created_at;
+do $$
+begin
+  if (select last_transaction_at from public.profiles where id = '00000000-0000-4000-a000-000000000604') is not null then
+    raise exception 'FAIL the backfill did not repair the last visit';
+  end if;
+end $$;
 
 -- ---------- A customer can't correct anything ----------
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-b000-000000000602","role":"authenticated"}', true);

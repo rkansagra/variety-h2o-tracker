@@ -7,9 +7,16 @@ what has shipped. Item letters and numbers are stable: code comments cite them (
 
 ### 3. "Ask the ledger" assistant: eval suite
 The assistant is live (2026-10-16): owners ask plain-language questions about customers,
-balances, and visits, and get answers from the live data. Left: 20-30 realistic owner questions
-with known answers against a seeded dataset, run in GitHub Actions, including cases that must be
-refused (changing a balance, another customer's data, prompt injection through name fields).
+balances, and visits, and get answers from the live data. The eval suite is built
+(`supabase/evals/`): 27 owner questions, 8 of them safety cases (write requests, raw SQL, emails,
+made-up data, off-topic, and prompt injection planted in a customer name and a ledger note), asked
+of the real model against a synthetic store and graded against known facts. Building it turned up
+a ledger bug, now fixed: undoing a customer's latest entry left it as their last visit, so they
+stayed "active" for 60 days.
+- **Free, in CI:** the expected facts match the seeded data, and the grader works.
+- **Paid, by hand:** the model run (`npm run eval:assistant`, or the "Assistant evals" workflow
+  with the `ANTHROPIC_API_KEY` repo secret).
+- **Left:** the first paid run, then tuning the system prompt for whatever fails.
 
 **Rules it's built on, and keeps:**
 - Runs in a Supabase Edge Function; the Anthropic API key lives only in its secrets.
@@ -55,7 +62,7 @@ refused (changing a balance, another customer's data, prompt injection through n
 - **Result:** a family business's paper index-card prepaid-water ledger replaced by a secured,
   tested web app at varietyh2o.com and an Android app on Google Play.
 - **Scale:** about 190 commits and 64 pull requests; about 400 real customer records migrated;
-  231 app tests and 7 database test suites, run in CI on every PR.
+  241 app tests and 7 database test suites, run in CI on every PR.
 - **Stack:** React + Vite + Capacitor (Android), Supabase (Postgres, Auth, Row Level Security,
   Realtime, Edge Functions), Netlify, Resend, Sentry, GitHub Actions, the Claude API.
 - **How it was built:** with Claude Code working against live services through MCP servers

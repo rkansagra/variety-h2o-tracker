@@ -88,7 +88,9 @@
   `vitest.config.js`, shared mocks in `src/test/`). GitHub Actions
   (`.github/workflows/test.yml`) runs lint, tests, and build on every PR and push to `main`, plus
   the database tests (`supabase/tests/*.test.sql`, on plain Postgres). Database
-  security (RLS, admin checks, grants) gets a `.test.sql` test, not just a review. Still
+  security (RLS, admin checks, grants) gets a `.test.sql` test, not just a review. Changes to the
+  assistant's prompt, tools, or model get a run of the paid evals (`npm run eval:assistant`,
+  `supabase/evals/`), which CI doesn't run on its own; new expected answers go in `facts.ts`. Still
   sanity-check manual flows the tests don't cover (admin login, code sign-in and linking,
   gallons credit/debit, adding a customer, anything native-only).
 - `main` is branch-protected -- changes go through a pull request, not a direct push. Netlify only

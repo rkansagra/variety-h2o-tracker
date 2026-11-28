@@ -154,11 +154,16 @@ logo comes in sizes that match where it's drawn.
 
 ## Testing
 
-- **231 unit and component tests** (Vitest + React Testing Library) against a hand-built fake of
+- **241 unit and component tests** (Vitest + React Testing Library) against a hand-built fake of
   the Supabase client, so they never touch real data. They include automated accessibility checks
   (axe-core) of the screens behind sign-in, which Lighthouse can't reach.
 - **7 SQL test suites** for what the client can't check: RLS, grants, and the security-sensitive
   functions. Each seeds synthetic data and rolls back.
+- **Evals for the assistant:** 27 owner questions with known answers, 8 of them attempts to make
+  it write, leak emails, or follow instructions planted in customer names and notes. The real
+  model answers through the real tools against a synthetic store in an in-memory Postgres; the
+  expected answers are checked against that store on every pull request, and the paid model run
+  is started by hand.
 - **CI on every pull request** (GitHub Actions) runs lint, unit tests, and the build. It also
   builds the database from `schema.sql` twice on plain Postgres, proving it re-runs, then runs
   every SQL suite.
