@@ -1,9 +1,10 @@
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { createSupabaseMock } from "./test/supabaseMock.js";
 import { fakeAdminServer } from "./test/fakeAdminServer.js";
+import { sectionLoaded } from "./test/lazy.js";
 
 vi.mock("./lib/supabaseClient", () => {
   const { client } = createSupabaseMock();
@@ -57,7 +58,8 @@ function renderAdmin({ customers = CUSTOMERS, ...overrides } = {}) {
     notifications: [],
     isLoading: false,
     logout: vi.fn(),
-    adjustGallons: vi.fn(async () => ({ ok: true })),
+    adjustGallons: vi.fn(async () => ({ ok: true, newBalance: 0, transactionId: 1 })),
+    correctTransaction: vi.fn(async () => ({ ok: true })),
     fetchUserHistory: vi.fn(async () => ({ ok: true, transactions: [] })),
     updateWaterType: vi.fn(async () => ({ ok: true })),
     setCustomerEmail: vi.fn(async () => ({ ok: true })),
@@ -85,6 +87,7 @@ function renderAdmin({ customers = CUSTOMERS, ...overrides } = {}) {
 async function openHome(user) {
   const tab = document.getElementById("vh2o-top-nav-tracker") || document.getElementById("vh2o-bottom-nav-tracker");
   await user.click(tab);
+  await sectionLoaded("vh2o-admin-manage-users");
 }
 
 describe("Admin customers view", () => {
@@ -206,81 +209,188 @@ describe("Admin customers view", () => {
 
 describe("Admin customer actions", () => {
   beforeEach(() => setWindow(1440, 900));
+  afterEach(() => vi.useRealTimers());
 
-  async function openCustomer(user, search, id) {
+  async function openCustomer(user, search, id, { details = false } = {}) {
     await openHome(user);
     await user.type(document.getElementById("vh2o-admin-user-search-input"), search);
     await user.click(await findById(`vh2o-admin-customer-row-${id}`));
     await findById(`vh2o-admin-user-card-${id}`);
+    if (details) {
+      await user.click(document.getElementById(`vh2o-admin-user-details-toggle-${id}`));
+    }
   }
 
-  it("credits gallons only after the confirmation step", async () => {
+  // Counter first (ROADMAP item F): Filled/Bought save at once, then offer Undo.
+  it("saves a purchase at once, with no confirmation step, and offers Undo", async () => {
     const user = userEvent.setup();
-    const context = renderAdmin();
+    const context = renderAdmin({ adjustGallons: vi.fn(async () => ({ ok: true, newBalance: 367, transactionId: 900 })) });
     await openCustomer(user, "alex", 1042);
 
     await user.type(document.getElementById("vh2o-admin-user-amount-input-1042"), "25");
     await user.type(document.getElementById("vh2o-admin-user-note-input-1042"), "5 gal jugs");
+    const searchesBefore = context.searchCustomers.mock.calls.length;
     await user.click(document.getElementById("vh2o-admin-user-credit-btn-1042"));
 
-    expect(document.getElementById("vh2o-admin-confirm-sheet")).toBeInTheDocument();
-    expect(context.adjustGallons).not.toHaveBeenCalled();
-
-    const searchesBefore = context.searchCustomers.mock.calls.length;
-    await user.click(document.getElementById("vh2o-admin-confirm-submit"));
-
     expect(context.adjustGallons).toHaveBeenCalledWith("p-1042", 25, "5 gal jugs");
-    expect(document.getElementById("vh2o-admin-confirm-sheet")).not.toBeInTheDocument();
+    expect(document.getElementById("vh2o-admin-confirm-sheet")).toBeNull();
+    expect(await findById("vh2o-admin-user-undo-bar-1042")).toHaveTextContent("Bought 25 gal. 342 → 367");
+    expect(document.getElementById("vh2o-admin-user-undo-btn-1042")).toHaveTextContent("Undo (10s)");
+    // Ready for the next entry.
+    expect(document.getElementById("vh2o-admin-user-amount-input-1042")).toHaveValue("");
+    expect(document.getElementById("vh2o-admin-user-note-input-1042")).toHaveValue("");
     // The list and the card re-fetch from the server to show the new balance.
     await waitFor(() => expect(context.searchCustomers.mock.calls.length).toBeGreaterThan(searchesBefore));
     expect(context.getCustomer).toHaveBeenLastCalledWith(1042);
   });
 
-  it("debits as a negative amount, and cancelling changes nothing", async () => {
+  it("records a fill as a negative amount", async () => {
     const user = userEvent.setup();
     const context = renderAdmin();
     await openCustomer(user, "alex", 1042);
 
     await user.type(document.getElementById("vh2o-admin-user-amount-input-1042"), "10");
     await user.click(document.getElementById("vh2o-admin-user-debit-btn-1042"));
-    await user.click(document.getElementById("vh2o-admin-confirm-cancel"));
-    expect(context.adjustGallons).not.toHaveBeenCalled();
 
-    await user.type(document.getElementById("vh2o-admin-user-amount-input-1042"), "10");
-    await user.click(document.getElementById("vh2o-admin-user-debit-btn-1042"));
-    await user.click(document.getElementById("vh2o-admin-confirm-submit"));
     expect(context.adjustGallons).toHaveBeenCalledWith("p-1042", -10, "");
   });
 
-  it("ignores an empty or zero amount", async () => {
+  it("adds up jug sizes, sets a package size, and clears", async () => {
     const user = userEvent.setup();
     renderAdmin();
     await openCustomer(user, "alex", 1042);
+    const amount = document.getElementById("vh2o-admin-user-amount-input-1042");
 
-    await user.click(document.getElementById("vh2o-admin-user-credit-btn-1042"));
-    await user.type(document.getElementById("vh2o-admin-user-amount-input-1042"), "0");
-    await user.click(document.getElementById("vh2o-admin-user-credit-btn-1042"));
+    await user.click(document.getElementById("vh2o-admin-user-quick-fill-5-1042"));
+    await user.click(document.getElementById("vh2o-admin-user-quick-fill-5-1042"));
+    await user.click(document.getElementById("vh2o-admin-user-quick-fill-1-1042"));
+    expect(amount).toHaveValue("11");
+    expect(document.getElementById("vh2o-admin-user-debit-btn-1042")).toHaveTextContent("Filled: take off 11");
 
-    expect(document.getElementById("vh2o-admin-confirm-sheet")).not.toBeInTheDocument();
+    await user.click(document.getElementById("vh2o-admin-user-quick-buy-100-1042"));
+    expect(amount).toHaveValue("100");
+    expect(document.getElementById("vh2o-admin-user-credit-btn-1042")).toHaveTextContent("Bought: add 100");
+
+    await user.click(document.getElementById("vh2o-admin-user-amount-clear-1042"));
+    expect(amount).toHaveValue("");
   });
 
-  it("keeps the confirmation open and shows the server's error when an adjustment fails", async () => {
+  it("keeps Filled and Bought off until there's an amount, and won't fill past the balance", async () => {
+    const user = userEvent.setup();
+    const context = renderAdmin();
+    await openCustomer(user, "brooks", 1051);
+
+    expect(document.getElementById("vh2o-admin-user-credit-btn-1051")).toBeDisabled();
+    expect(document.getElementById("vh2o-admin-user-debit-btn-1051")).toBeDisabled();
+    // Only digits go in.
+    await user.type(document.getElementById("vh2o-admin-user-amount-input-1051"), "-0");
+    expect(document.getElementById("vh2o-admin-user-amount-input-1051")).toHaveValue("0");
+    expect(document.getElementById("vh2o-admin-user-credit-btn-1051")).toBeDisabled();
+
+    await user.clear(document.getElementById("vh2o-admin-user-amount-input-1051"));
+    await user.type(document.getElementById("vh2o-admin-user-amount-input-1051"), "80");
+    expect(document.getElementById("vh2o-admin-user-debit-btn-1051")).toBeDisabled();
+    expect(document.getElementById("vh2o-admin-user-over-balance-1051")).toHaveTextContent("Only 75 gallons left");
+    expect(document.getElementById("vh2o-admin-user-credit-btn-1051")).toBeEnabled();
+    expect(context.adjustGallons).not.toHaveBeenCalled();
+  });
+
+  it("shows the server's error and offers no Undo when saving fails", async () => {
     const user = userEvent.setup();
     renderAdmin({ adjustGallons: vi.fn(async () => ({ ok: false, message: "Insufficient balance" })) });
     await openCustomer(user, "brooks", 1051);
 
-    await user.type(document.getElementById("vh2o-admin-user-amount-input-1051"), "500");
+    await user.type(document.getElementById("vh2o-admin-user-amount-input-1051"), "50");
     await user.click(document.getElementById("vh2o-admin-user-debit-btn-1051"));
-    await user.click(document.getElementById("vh2o-admin-confirm-submit"));
 
-    expect(document.getElementById("vh2o-admin-confirm-error")).toHaveTextContent("Insufficient balance");
-    expect(document.getElementById("vh2o-admin-confirm-sheet")).toBeInTheDocument();
+    expect(await findById("vh2o-admin-user-adjust-error-1051")).toHaveTextContent("Insufficient balance");
+    expect(document.getElementById("vh2o-admin-user-undo-bar-1051")).toBeNull();
+    expect(document.getElementById("vh2o-admin-user-amount-input-1051")).toHaveValue("50");
+  });
+
+  it("Undo records a correction of that entry, which the customer sees", async () => {
+    const user = userEvent.setup();
+    const context = renderAdmin({
+      adjustGallons: vi.fn(async () => ({ ok: true, newBalance: 337, transactionId: 901 })),
+      correctTransaction: vi.fn(async () => ({ ok: true })),
+    });
+    await openCustomer(user, "alex", 1042);
+
+    await user.click(document.getElementById("vh2o-admin-user-quick-fill-5-1042"));
+    await user.click(document.getElementById("vh2o-admin-user-debit-btn-1042"));
+    await user.click(await findById("vh2o-admin-user-undo-btn-1042"));
+
+    expect(context.correctTransaction).toHaveBeenCalledWith(901, "Undone at the counter");
+    expect(document.getElementById("vh2o-admin-user-undo-bar-1042")).toHaveTextContent("Undone. Balance back to 342.");
+    expect(document.getElementById("vh2o-admin-user-undo-btn-1042")).toBeNull();
+  });
+
+  it("shows why Undo failed", async () => {
+    const user = userEvent.setup();
+    renderAdmin({
+      adjustGallons: vi.fn(async () => ({ ok: true, newBalance: 442, transactionId: 902 })),
+      correctTransaction: vi.fn(async () => ({ ok: false, message: "Can't correct: the balance would go below zero" })),
+    });
+    await openCustomer(user, "alex", 1042);
+
+    await user.click(document.getElementById("vh2o-admin-user-quick-buy-100-1042"));
+    await user.click(document.getElementById("vh2o-admin-user-credit-btn-1042"));
+    await user.click(await findById("vh2o-admin-user-undo-btn-1042"));
+
+    expect(await findById("vh2o-admin-user-undo-error-1042")).toHaveTextContent("below zero");
+  });
+
+  it("offers Undo for 10 seconds only", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    renderAdmin({ adjustGallons: vi.fn(async () => ({ ok: true, newBalance: 337, transactionId: 903 })) });
+    await openCustomer(user, "alex", 1042);
+
+    await user.click(document.getElementById("vh2o-admin-user-quick-fill-5-1042"));
+    await user.click(document.getElementById("vh2o-admin-user-debit-btn-1042"));
+    await findById("vh2o-admin-user-undo-btn-1042");
+
+    for (let second = 0; second < 9; second += 1) {
+      await act(async () => { vi.advanceTimersByTime(1000); });
+    }
+    expect(document.getElementById("vh2o-admin-user-undo-btn-1042")).toHaveTextContent("Undo (1s)");
+    await act(async () => { vi.advanceTimersByTime(1000); });
+    expect(document.getElementById("vh2o-admin-user-undo-bar-1042")).toBeNull();
+  });
+
+  it("without the saved entry's id, points to Full history instead of Undo", async () => {
+    const user = userEvent.setup();
+    renderAdmin({ adjustGallons: vi.fn(async () => ({ ok: true, newBalance: 337, transactionId: null })) });
+    await openCustomer(user, "alex", 1042);
+
+    await user.click(document.getElementById("vh2o-admin-user-quick-fill-5-1042"));
+    await user.click(document.getElementById("vh2o-admin-user-debit-btn-1042"));
+
+    expect(await findById("vh2o-admin-user-undo-bar-1042")).toHaveTextContent("use Full history");
+    expect(document.getElementById("vh2o-admin-user-undo-btn-1042")).toBeNull();
+  });
+
+  it("folds water type, email, history, and delete under Customer details", async () => {
+    const user = userEvent.setup();
+    renderAdmin();
+    await openCustomer(user, "brooks", 1051);
+
+    const toggle = document.getElementById("vh2o-admin-user-details-toggle-1051");
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(document.getElementById("vh2o-admin-user-water-type-select-1051")).toBeNull();
+    expect(document.getElementById("vh2o-admin-user-history-btn-1051")).toBeNull();
+
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(document.getElementById("vh2o-admin-user-water-type-select-1051")).toBeInTheDocument();
+    expect(document.getElementById("vh2o-admin-user-email-input-1051")).toBeInTheDocument();
+    expect(document.getElementById("vh2o-admin-user-delete-data-btn-1051")).toBeInTheDocument();
   });
 
   it("saves a sign-in email for a customer without a login", async () => {
     const user = userEvent.setup();
     const context = renderAdmin();
-    await openCustomer(user, "brooks", 1051);
+    await openCustomer(user, "brooks", 1051, { details: true });
 
     const save = document.getElementById("vh2o-admin-user-email-save-btn-1051");
     expect(save).toBeDisabled();
@@ -298,7 +408,7 @@ describe("Admin customer actions", () => {
   it("offers no email field for a customer who already has a login", async () => {
     const user = userEvent.setup();
     renderAdmin();
-    await openCustomer(user, "alex", 1042);
+    await openCustomer(user, "alex", 1042, { details: true });
 
     expect(document.getElementById("vh2o-admin-user-email-input-1042")).not.toBeInTheDocument();
   });
@@ -306,7 +416,7 @@ describe("Admin customer actions", () => {
   it("shows the server's refusal when saving an email", async () => {
     const user = userEvent.setup();
     renderAdmin({ setCustomerEmail: vi.fn(async () => ({ ok: false, message: "Another customer already has this email" })) });
-    await openCustomer(user, "brooks", 1051);
+    await openCustomer(user, "brooks", 1051, { details: true });
 
     await user.type(document.getElementById("vh2o-admin-user-email-input-1051"), "taken@example.com");
     await user.click(document.getElementById("vh2o-admin-user-email-save-btn-1051"));
@@ -349,7 +459,7 @@ describe("Admin customer actions", () => {
   it("deletes a customer's personal data only after their customer ID is typed", async () => {
     const user = userEvent.setup();
     const context = renderAdmin();
-    await openCustomer(user, "alex", 1042);
+    await openCustomer(user, "alex", 1042, { details: true });
 
     await user.click(document.getElementById("vh2o-admin-user-delete-data-btn-1042"));
     const confirm = document.getElementById("vh2o-admin-user-delete-data-confirm-btn-1042");
@@ -369,7 +479,7 @@ describe("Admin customer actions", () => {
   it("cancelling the delete leaves the customer alone", async () => {
     const user = userEvent.setup();
     const context = renderAdmin();
-    await openCustomer(user, "alex", 1042);
+    await openCustomer(user, "alex", 1042, { details: true });
 
     await user.click(document.getElementById("vh2o-admin-user-delete-data-btn-1042"));
     await user.type(document.getElementById("vh2o-admin-user-delete-data-input-1042"), "1042");
@@ -382,7 +492,7 @@ describe("Admin customer actions", () => {
   it("shows the server's error if deleting fails", async () => {
     const user = userEvent.setup();
     renderAdmin({ anonymizeCustomer: vi.fn(async () => ({ ok: false, message: "Only admins can delete customer data" })) });
-    await openCustomer(user, "alex", 1042);
+    await openCustomer(user, "alex", 1042, { details: true });
 
     await user.click(document.getElementById("vh2o-admin-user-delete-data-btn-1042"));
     await user.type(document.getElementById("vh2o-admin-user-delete-data-input-1042"), "1042");
@@ -395,9 +505,11 @@ describe("Admin customer actions", () => {
     const user = userEvent.setup();
     const deleted = customer({ id: 1099, name: "Deleted customer", anonymizedAt: now });
     renderAdmin({ customers: [...CUSTOMERS, deleted] });
-    await openCustomer(user, "deleted", 1099);
+    await openCustomer(user, "deleted", 1099, { details: true });
 
     expect(document.getElementById("vh2o-admin-user-data-deleted-1099")).toBeInTheDocument();
+    // Nothing to fill or buy on a deleted record.
+    expect(document.getElementById("vh2o-admin-user-counter-1099")).toBeNull();
     expect(document.getElementById("vh2o-admin-user-email-input-1099")).not.toBeInTheDocument();
     expect(document.getElementById("vh2o-admin-user-delete-data-btn-1099")).not.toBeInTheDocument();
     // History stays available: the transaction records are kept.
@@ -420,6 +532,7 @@ describe("Admin history: correcting a mistake", () => {
     await openHome(user);
     await user.type(document.getElementById("vh2o-admin-user-search-input"), "alex");
     await user.click(await findById("vh2o-admin-customer-row-1042"));
+    await user.click(await findById("vh2o-admin-user-details-toggle-1042"));
     await user.click(await findById("vh2o-admin-user-history-btn-1042"));
     await findById("vh2o-admin-history-row-1");
     return context;
@@ -489,11 +602,13 @@ describe("Admin history: correcting a mistake", () => {
     await openHome(user);
     await user.type(document.getElementById("vh2o-admin-user-search-input"), "nell");
     await user.click(await findById("vh2o-admin-customer-row-1201"));
+    await user.click(await findById("vh2o-admin-user-details-toggle-1201"));
     expect(await findById("vh2o-admin-user-card-1201")).not.toHaveTextContent("Member since");
 
     await user.clear(document.getElementById("vh2o-admin-user-search-input"));
     await user.type(document.getElementById("vh2o-admin-user-search-input"), "nora");
     await user.click(await findById("vh2o-admin-customer-row-1202"));
+    await user.click(await findById("vh2o-admin-user-details-toggle-1202"));
     expect(await findById("vh2o-admin-user-card-1202")).toHaveTextContent("Member since March 2024");
   });
 });

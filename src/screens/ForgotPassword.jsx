@@ -30,7 +30,7 @@ export function ForgotPassword() {
 
   return (
     <div id="vh2o-forgot-root" className="vh2o-root vh2o-auth" style={styles.root}>
-      <div id="vh2o-forgot-phone" className="vh2o-phone" style={styles.phone}>
+      <main id="vh2o-forgot-phone" className="vh2o-phone" style={styles.phone}>
         <div id="vh2o-forgot-content" style={{ padding: "48px 24px 32px" }}>
           <BrandLogo className="vh2o-auth-logo" />
           <h1 id="vh2o-forgot-title" style={styles.pageTitle}>Reset your password</h1>
@@ -59,7 +59,7 @@ export function ForgotPassword() {
           </p>
           <PrivacyPolicyLink id="vh2o-forgot-privacy-link" />
         </div>
-      </div>
+      </main>
     </div>
   );
 }

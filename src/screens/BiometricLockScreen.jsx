@@ -35,7 +35,7 @@ export default function BiometricLockScreen() {
   return (
     <div id="vh2o-biometric-lock-root" className="vh2o-root vh2o-auth" style={styles.root}>
       <style>{css}</style>
-      <div id="vh2o-biometric-lock-phone" className="vh2o-phone" style={styles.phone}>
+      <main id="vh2o-biometric-lock-phone" className="vh2o-phone" style={styles.phone}>
         <div style={{ padding: "48px 24px 32px" }}>
           <BrandLogo className="vh2o-auth-logo" />
           <h1 style={styles.pageTitle}>Locked</h1>
@@ -49,12 +49,12 @@ export default function BiometricLockScreen() {
           <button
             id="vh2o-biometric-lock-logout-btn"
             onClick={logout}
-            style={{ ...styles.loginBtn, marginTop: 12, background: "transparent", border: "1px solid var(--vh2o-border-accent)" }}
+            style={{ ...styles.secondaryBtn, marginTop: 12 }}
           >
             Log out instead
           </button>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

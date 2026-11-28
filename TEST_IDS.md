@@ -123,21 +123,35 @@ Staff sign-in (password; also shown for a password-reset session):
 - `vh2o-tracker-login-btn`
 - `vh2o-tracker-browse-menu-btn`
 - `vh2o-tracker-history-unavailable` (the history couldn't be loaded; the balance still shows)
+- `vh2o-tracker-history-see-all` (opens `/history`; only when there's activity)
 
-Dynamic transaction rows:
+Dynamic transaction rows, grouped by store-local day (`<day>` is `YYYY-MM-DD`):
 
+- `vh2o-tracker-notification-day-<day>`
 - `vh2o-tracker-notification-card-<notifId>`
 - `vh2o-tracker-notification-icon-<notifId>`
 - `vh2o-tracker-notification-amount-<notifId>`
 - `vh2o-tracker-notification-time-<notifId>`
-- `vh2o-tracker-notification-note-<notifId>` (corrections only)
+- `vh2o-tracker-notification-note-<notifId>` (any entry with a staff note)
+
+## History (`/history`, customers)
+
+- `vh2o-history`
+- `vh2o-history-back-btn`
+- `vh2o-history-title`
+- `vh2o-history-empty`
+- `vh2o-history-loading`
+- `vh2o-history-error`
+- `vh2o-history-load-more-btn` (only while older entries remain)
+- `vh2o-history-entry-day-<day>`
+- `vh2o-history-entry-card-<id>` / `-icon-<id>` / `-amount-<id>` / `-time-<id>` / `-note-<id>`
 
 ## Tracker (admin)
 
 Admin sections switcher (above every admin page):
 
 - `vh2o-admin-subnav`
-- `vh2o-admin-subnav-customers` / `vh2o-admin-subnav-menu` (`aria-pressed` on the current one)
+- `vh2o-admin-subnav-customers` / `vh2o-admin-subnav-assistant` / `vh2o-admin-subnav-menu` (`aria-pressed` on the current one)
 
 - `vh2o-admin-manage-users`
 - `vh2o-admin-manage-users-title`
@@ -163,11 +177,10 @@ Admin sections switcher (above every admin page):
 - `vh2o-admin-customer-detail-empty` (nothing selected yet)
 - `vh2o-admin-back-btn` (phone only)
 
-"Ask the ledger" assistant (above the customer panels):
+"Ask the ledger" assistant (its own page, `/admin/assistant`):
 
 - `vh2o-admin-assistant`
-- `vh2o-admin-assistant-toggle` (`aria-expanded`)
-- `vh2o-admin-assistant-body` (only while open)
+- `vh2o-admin-assistant-body`
 - `vh2o-admin-assistant-example-<index>` (only before the first question)
 - `vh2o-admin-assistant-turns`
 - `vh2o-admin-assistant-turn-<index>`
@@ -186,17 +199,33 @@ Dynamic customer rows:
 - `vh2o-admin-user-name-<userId>`
 - `vh2o-admin-user-gallons-<userId>`
 - `vh2o-admin-user-status-<userId>`
+
+Counter (not shown for a deleted customer):
+
+- `vh2o-admin-user-counter-<userId>`
+- `vh2o-admin-user-amount-input-<userId>`
+- `vh2o-admin-user-quick-fill-<size>-<userId>` (1, 3, 5: adds to the amount)
+- `vh2o-admin-user-quick-buy-<size>-<userId>` (50, 100: sets the amount)
+- `vh2o-admin-user-amount-clear-<userId>`
+- `vh2o-admin-user-note-input-<userId>`
+- `vh2o-admin-user-credit-btn-<userId>` (Bought)
+- `vh2o-admin-user-debit-btn-<userId>` (Filled; disabled past the balance)
+- `vh2o-admin-user-over-balance-<userId>`
+- `vh2o-admin-user-adjust-error-<userId>`
+- `vh2o-admin-user-undo-bar-<userId>` (for 10 seconds after Filled/Bought, and after an undo)
+- `vh2o-admin-user-undo-btn-<userId>`
+- `vh2o-admin-user-undo-error-<userId>`
+
+Customer details (folded; `vh2o-admin-user-details-toggle-<userId>` has `aria-expanded`):
+
+- `vh2o-admin-user-details-<userId>` (only while open; holds everything below)
 - `vh2o-admin-user-water-type-select-<userId>`
 - `vh2o-admin-user-email-form-<userId>` (customers with no login yet, not deleted)
 - `vh2o-admin-user-email-input-<userId>`
 - `vh2o-admin-user-email-save-btn-<userId>`
 - `vh2o-admin-user-email-saved-<userId>`
 - `vh2o-admin-user-email-error-<userId>`
-- `vh2o-admin-user-amount-input-<userId>`
-- `vh2o-admin-user-note-input-<userId>`
-- `vh2o-admin-user-credit-btn-<userId>`
-- `vh2o-admin-user-debit-btn-<userId>`
-- `vh2o-admin-user-data-deleted-<userId>` (pill shown once a customer's data was deleted)
+- `vh2o-admin-user-data-deleted-<userId>` (pill in the card header once a customer's data was deleted)
 - `vh2o-admin-user-delete-data-btn-<userId>`
 - `vh2o-admin-user-delete-data-confirm-<userId>`
 - `vh2o-admin-user-delete-data-input-<userId>`
@@ -204,15 +233,6 @@ Dynamic customer rows:
 - `vh2o-admin-user-delete-data-confirm-btn-<userId>`
 - `vh2o-admin-user-delete-data-error-<userId>`
 - `vh2o-admin-user-history-btn-<userId>`
-
-Credit/debit confirmation sheet:
-
-- `vh2o-admin-confirm-overlay`
-- `vh2o-admin-confirm-sheet`
-- `vh2o-admin-confirm-message`
-- `vh2o-admin-confirm-error`
-- `vh2o-admin-confirm-submit`
-- `vh2o-admin-confirm-cancel`
 
 Full transaction history sheet:
 

@@ -1,11 +1,25 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ChevronDown } from "lucide-react";
+import { ICON_SIZE } from "../lib/ui";
 import { isActiveCustomer } from "../lib/customers";
+import { FILL_SIZES, PACKAGE_SIZES, UNDO_SECONDS } from "../lib/counter";
 import { styles } from "../styles";
 
-// One customer's admin card: balance, water type, sign-in email, credit/debit, and data deletion.
-export default function AdminUserRow({ user, onRequestAdjustment, onViewHistory, onUpdateWaterType, onSetEmail, onAnonymize }) {
+// One customer's admin card, counter first (ROADMAP item F): balance, the amount with quick
+// buttons, and Filled/Bought, which save at once and offer Undo for a few seconds instead of a
+// confirmation step. Undo records a correction (the ledger is never edited), which the customer
+// sees. Water type, sign-in email, full history, and data deletion are folded under "Customer
+// details".
+export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, onUpdateWaterType, onSetEmail, onAnonymize, autoFocusAmount = false }) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
+  const [adjustError, setAdjustError] = useState("");
+  // The entry just saved: { kind, amount, previousBalance, newBalance, transactionId, secondsLeft }.
+  const [lastEntry, setLastEntry] = useState(null);
+  const [undoState, setUndoState] = useState(""); // "", "undoing", "undone"
+  const [undoError, setUndoError] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
   // Sign-in email for a customer with no login yet. Signing in with a code sent to it links them.
   const [emailDraft, setEmailDraft] = useState(user.email || "");
   const [emailError, setEmailError] = useState("");
@@ -18,14 +32,62 @@ export default function AdminUserRow({ user, onRequestAdjustment, onViewHistory,
   const [isDeleting, setIsDeleting] = useState(false);
   const deleteConfirmed = deleteConfirmText.trim() === String(user.id);
 
-  const submit = (direction) => {
-    const parsed = parseInt(amount, 10);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
+  const parsedAmount = /^\d+$/.test(amount.trim()) ? parseInt(amount, 10) : NaN;
+  const validAmount = Number.isFinite(parsedAmount) && parsedAmount > 0;
+  const overBalance = validAmount && parsedAmount > user.gallons;
+  const undoOpen = Boolean(lastEntry && lastEntry.secondsLeft > 0 && lastEntry.transactionId && undoState !== "undone");
+
+  // Counts Undo down once a second, then retires the bar.
+  useEffect(() => {
+    if (!lastEntry || lastEntry.secondsLeft <= 0) return undefined;
+    const timer = setTimeout(() => {
+      setLastEntry((entry) => (entry ? { ...entry, secondsLeft: entry.secondsLeft - 1 } : entry));
+    }, 1000);
+    return () => clearTimeout(timer);
+  }, [lastEntry]);
+
+  const addFill = (size) => setAmount(String((validAmount ? parsedAmount : 0) + size));
+
+  const submit = async (direction) => {
+    if (!validAmount || isSaving || (direction === "debit" && overBalance)) {
       return;
     }
-    onRequestAdjustment(user, direction === "credit" ? parsed : -parsed, note.trim());
+    const delta = direction === "credit" ? parsedAmount : -parsedAmount;
+    // The balance before this entry, read before the save (which refreshes `user`).
+    const previousBalance = user.gallons;
+    setIsSaving(true);
+    setAdjustError("");
+    setUndoError("");
+    const result = await onAdjust(user, delta, note.trim());
+    setIsSaving(false);
+    if (!result.ok) {
+      setAdjustError(result.message || "Unable to apply this change");
+      return;
+    }
+    setLastEntry({
+      kind: direction === "credit" ? "Bought" : "Filled",
+      amount: parsedAmount,
+      previousBalance,
+      newBalance: result.newBalance ?? previousBalance + delta,
+      transactionId: result.transactionId ?? null,
+      secondsLeft: UNDO_SECONDS,
+    });
+    setUndoState("");
     setAmount("");
     setNote("");
+  };
+
+  const undo = async () => {
+    if (!undoOpen || undoState === "undoing") return;
+    setUndoState("undoing");
+    setUndoError("");
+    const result = await onUndo(lastEntry.transactionId);
+    if (!result.ok) {
+      setUndoState("");
+      setUndoError(result.message || "Unable to undo. Use Full history to correct it.");
+      return;
+    }
+    setUndoState("undone");
   };
 
   const handleSaveEmail = async (e) => {
@@ -66,32 +128,160 @@ export default function AdminUserRow({ user, onRequestAdjustment, onViewHistory,
   const active = isActiveCustomer(user);
   const lastActivity = user.lastTransactionAt ? new Date(user.lastTransactionAt).toLocaleDateString() : "None yet";
 
+  const chipStyle = { ...styles.subtleBtn, minWidth: 56, fontVariantNumeric: "tabular-nums" };
+
   return (
-    <div id={`vh2o-admin-user-card-${user.id}`} className="vh2o-admin-detail" style={{ ...styles.rewardCard, flexDirection: "column", alignItems: "stretch", gap: 8 }}>
+    <div id={`vh2o-admin-user-card-${user.id}`} className="vh2o-admin-detail" style={{ ...styles.rewardCard, flexDirection: "column", alignItems: "stretch", gap: 12 }}>
       <div className="vh2o-admin-detail-head">
         <div style={{ minWidth: 0 }}>
           <div id={`vh2o-admin-user-name-${user.id}`} className="vh2o-admin-detail-name">{user.name}</div>
           <div className="vh2o-admin-muted">#{user.id} · {user.email || "No email yet"}</div>
+          <div className="vh2o-admin-detail-facts" style={{ marginTop: 6 }}>
+            <span
+              id={`vh2o-admin-user-status-${user.id}`}
+              className={`vh2o-status-pill ${active ? "is-active" : "is-inactive"}`}
+            >
+              {active ? "Active" : "Inactive"}
+            </span>
+            {user.anonymizedAt ? (
+              <span id={`vh2o-admin-user-data-deleted-${user.id}`} className="vh2o-status-pill is-nologin">
+                Data deleted {new Date(user.anonymizedAt).toLocaleDateString()}
+              </span>
+            ) : (
+              !user.hasLogin && <span className="vh2o-status-pill is-nologin">No login yet</span>
+            )}
+          </div>
         </div>
         <div id={`vh2o-admin-user-gallons-${user.id}`} className="vh2o-admin-detail-balance">
           <span className="vh2o-admin-detail-gallons">{user.gallons.toLocaleString()}</span>
           <span className="vh2o-admin-muted">gallons</span>
         </div>
       </div>
+
+      {!user.anonymizedAt && (
+        <div id={`vh2o-admin-user-counter-${user.id}`} className="vh2o-counter">
+          <div className="vh2o-counter-amount">
+            <label htmlFor={`vh2o-admin-user-amount-input-${user.id}`} style={{ ...styles.fieldLabel, marginBottom: 0 }}>Gallons</label>
+            <input
+              id={`vh2o-admin-user-amount-input-${user.id}`}
+              aria-label={`Gallons for ${user.name || user.email}`}
+              type="text"
+              inputMode="numeric"
+              autoComplete="off"
+              // Only wider than a phone (staff use a laptop), where focusing doesn't pop a keyboard
+              // up over the card.
+              autoFocus={autoFocusAmount}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value.replace(/[^\d]/g, ""))}
+              className="vh2o-counter-input"
+              style={{ ...styles.input, marginBottom: 0 }}
+            />
+          </div>
+          <div className="vh2o-counter-quick">
+            <div className="vh2o-counter-quick-group" role="group" aria-label="Add a jug">
+              <span className="vh2o-admin-muted">Fill</span>
+              {FILL_SIZES.map((size) => (
+                <button key={size} id={`vh2o-admin-user-quick-fill-${size}-${user.id}`} type="button"
+                  aria-label={`Add ${size} gallon${size === 1 ? "" : "s"}`}
+                  onClick={() => addFill(size)} style={chipStyle}>
+                  +{size}
+                </button>
+              ))}
+            </div>
+            <div className="vh2o-counter-quick-group" role="group" aria-label="Prepaid package">
+              <span className="vh2o-admin-muted">Buy</span>
+              {PACKAGE_SIZES.map((size) => (
+                <button key={size} id={`vh2o-admin-user-quick-buy-${size}-${user.id}`} type="button"
+                  aria-label={`Set ${size} gallons`}
+                  onClick={() => setAmount(String(size))} style={chipStyle}>
+                  {size}
+                </button>
+              ))}
+              <button id={`vh2o-admin-user-amount-clear-${user.id}`} type="button"
+                onClick={() => setAmount("")} disabled={!amount}
+                style={{ ...styles.linkBtn, fontSize: 14, opacity: amount ? 1 : 0.5 }}>
+                Clear
+              </button>
+            </div>
+          </div>
+          <div>
+            <label htmlFor={`vh2o-admin-user-note-input-${user.id}`} style={styles.fieldLabel}>Note (optional; the customer sees it)</label>
+            <input
+              id={`vh2o-admin-user-note-input-${user.id}`}
+              aria-label={`Note for ${user.name || user.email}`}
+              type="text"
+              maxLength={200}
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              style={{ ...styles.input, marginBottom: 0 }}
+            />
+          </div>
+          <div className="vh2o-counter-actions">
+            <button
+              id={`vh2o-admin-user-debit-btn-${user.id}`}
+              type="button"
+              onClick={() => submit("debit")}
+              disabled={!validAmount || overBalance || isSaving}
+              style={{ ...styles.secondaryBtn, opacity: !validAmount || overBalance || isSaving ? 0.5 : 1 }}
+            >
+              Filled: take off {validAmount ? parsedAmount.toLocaleString() : ""}
+            </button>
+            <button
+              id={`vh2o-admin-user-credit-btn-${user.id}`}
+              type="button"
+              onClick={() => submit("credit")}
+              disabled={!validAmount || isSaving}
+              style={{ ...styles.loginBtn, opacity: !validAmount || isSaving ? 0.5 : 1 }}
+            >
+              Bought: add {validAmount ? parsedAmount.toLocaleString() : ""}
+            </button>
+          </div>
+          {overBalance && (
+            <p id={`vh2o-admin-user-over-balance-${user.id}`} className="vh2o-admin-muted" style={{ margin: 0 }}>
+              Only {user.gallons.toLocaleString()} gallons left, so this can&apos;t be a fill.
+            </p>
+          )}
+          {adjustError && (
+            <p id={`vh2o-admin-user-adjust-error-${user.id}`} role="alert" style={{ margin: 0, color: "var(--vh2o-danger)", fontSize: 13 }}>{adjustError}</p>
+          )}
+          {lastEntry && (lastEntry.secondsLeft > 0 || undoState === "undone") && (
+            <div id={`vh2o-admin-user-undo-bar-${user.id}`} className="vh2o-counter-undo" role="status">
+              <span style={{ flex: 1, minWidth: 0 }}>
+                {undoState === "undone"
+                  ? <>Undone. Balance back to {lastEntry.previousBalance.toLocaleString()}.</>
+                  : <>{lastEntry.kind} {lastEntry.amount.toLocaleString()} gal. {lastEntry.previousBalance.toLocaleString()} → {lastEntry.newBalance.toLocaleString()}</>}
+              </span>
+              {undoState !== "undone" && (lastEntry.transactionId ? (
+                <button id={`vh2o-admin-user-undo-btn-${user.id}`} type="button" onClick={undo}
+                  disabled={undoState === "undoing"} style={{ ...styles.subtleBtn, whiteSpace: "nowrap" }}>
+                  {undoState === "undoing" ? "Undoing…" : `Undo (${lastEntry.secondsLeft}s)`}
+                </button>
+              ) : (
+                <span className="vh2o-admin-muted">To fix it, use Full history.</span>
+              ))}
+            </div>
+          )}
+          {undoError && (
+            <p id={`vh2o-admin-user-undo-error-${user.id}`} role="alert" style={{ margin: 0, color: "var(--vh2o-danger)", fontSize: 13 }}>{undoError}</p>
+          )}
+        </div>
+      )}
+
+      <button
+        id={`vh2o-admin-user-details-toggle-${user.id}`}
+        type="button"
+        className="vh2o-counter-details-toggle"
+        aria-expanded={detailsOpen}
+        aria-controls={`vh2o-admin-user-details-${user.id}`}
+        onClick={() => setDetailsOpen((open) => !open)}
+      >
+        <span>Customer details</span>
+        <span className="vh2o-admin-muted" style={{ fontWeight: 400 }}>water type, email, history, delete</span>
+        <ChevronDown size={ICON_SIZE.md} aria-hidden="true" className="vh2o-counter-chevron" />
+      </button>
+      {detailsOpen && (
+      <div id={`vh2o-admin-user-details-${user.id}`} style={{ display: "flex", flexDirection: "column", gap: 8 }}>
       <div className="vh2o-admin-detail-facts">
-        <span
-          id={`vh2o-admin-user-status-${user.id}`}
-          className={`vh2o-status-pill ${active ? "is-active" : "is-inactive"}`}
-        >
-          {active ? "Active" : "Inactive"}
-        </span>
-        {user.anonymizedAt ? (
-          <span id={`vh2o-admin-user-data-deleted-${user.id}`} className="vh2o-status-pill is-nologin">
-            Data deleted {new Date(user.anonymizedAt).toLocaleDateString()}
-          </span>
-        ) : (
-          !user.hasLogin && <span className="vh2o-status-pill is-nologin">No login yet</span>
-        )}
         {user.memberSince && <span className="vh2o-admin-muted">Member since {user.memberSince}</span>}
         <span className="vh2o-admin-muted">Last activity {lastActivity}</span>
         <button
@@ -155,49 +345,6 @@ export default function AdminUserRow({ user, onRequestAdjustment, onViewHistory,
           )}
         </form>
       )}
-      <div style={{ display: "flex", gap: 8 }}>
-        <div style={{ width: 90 }}>
-          <label htmlFor={`vh2o-admin-user-amount-input-${user.id}`} style={styles.fieldLabel}>Gallons</label>
-          <input
-            id={`vh2o-admin-user-amount-input-${user.id}`}
-            aria-label={`Gallons for ${user.name || user.email}`}
-            type="number"
-            min="1"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            style={{ ...styles.input, padding: "6px", marginBottom: 0 }}
-          />
-        </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <label htmlFor={`vh2o-admin-user-note-input-${user.id}`} style={styles.fieldLabel}>Note (optional)</label>
-          <input
-            id={`vh2o-admin-user-note-input-${user.id}`}
-            aria-label={`Note for ${user.name || user.email}`}
-            type="text"
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            style={{ ...styles.input, padding: "6px", marginBottom: 0 }}
-          />
-        </div>
-      </div>
-      <div style={{ display: "flex", gap: 8 }}>
-        <button
-          id={`vh2o-admin-user-credit-btn-${user.id}`}
-          type="button"
-          onClick={() => submit("credit")}
-          style={{ ...styles.loginBtn, flex: 1 }}
-        >
-          Bought: add gallons
-        </button>
-        <button
-          id={`vh2o-admin-user-debit-btn-${user.id}`}
-          type="button"
-          onClick={() => submit("debit")}
-          style={{ ...styles.secondaryBtn, flex: 1 }}
-        >
-          Filled: take off gallons
-        </button>
-      </div>
       {!user.anonymizedAt && !isConfirmingDelete && (
         <button
           id={`vh2o-admin-user-delete-data-btn-${user.id}`}
@@ -258,6 +405,8 @@ export default function AdminUserRow({ user, onRequestAdjustment, onViewHistory,
             <p id={`vh2o-admin-user-delete-data-error-${user.id}`} style={{ margin: 0, color: "var(--vh2o-danger)", fontSize: 12 }}>{deleteError}</p>
           )}
         </div>
+      )}
+      </div>
       )}
     </div>
   );

@@ -22,12 +22,28 @@ delivery, and the admin bootstrap.
 ```bash
 npm run dev            # Vite dev server
 npm run build          # production build into dist/
+npm run build:android  # the Android app's copy, synced into android/ (see below)
 npm run preview        # serve the build locally
 npm run lint           # ESLint
 npm run test           # Vitest + React Testing Library, no backend needed
 npm run test:watch
 npm run test:coverage
 ```
+
+## Android release build
+
+Android builds happen locally: they need the Android SDK and the release key
+(`android/keystore.properties` and `android/app/release-key.jks`, both git-ignored).
+
+1. Bump `versionCode` (every upload, even a test track) and `versionName` (public updates) in
+   `android/app/build.gradle`, and commit. `.env` needs `VITE_SENTRY_DSN` for error reporting.
+2. `npm run build:android`: builds in `android` mode and runs `npx cap sync android`. Error reports
+   are tagged with the local commit, or the commit plus `-dirty` if tracked files have uncommitted
+   changes, so build from a clean tree. This mode ships a service worker that removes itself,
+   because a cached copy in the app would show the previous version after an update.
+3. `cd android && ./gradlew bundleRelease` writes the signed
+   `app/build/outputs/bundle/release/app-release.aab` for Play Console. (`assembleRelease` makes
+   an APK for installing directly.)
 
 ## Code map
 

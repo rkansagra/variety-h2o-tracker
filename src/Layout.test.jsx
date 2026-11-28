@@ -69,7 +69,7 @@ describe("Customer screens by size class", () => {
   function renderApp({ currentUser = me, notifications, path = "/" } = {}) {
     const context = {
       currentUser, isLoading: false,
-      notifications: notifications ?? [{ id: 1, userId: 1042, type: "debit", amount: -5, previousBalance: 347, newBalance: 342, displayTime: "Today" }],
+      notifications: notifications ?? [{ id: 1, userId: 1042, type: "debit", amount: -5, previousBalance: 347, newBalance: 342, timestamp: new Date().toISOString(), displayTime: "Today" }],
       logout: vi.fn(), adjustGallons: vi.fn(), fetchUserHistory: vi.fn(), updateWaterType: vi.fn(), setCustomerEmail: vi.fn(),
       biometricAvailable: false, biometryType: 0, biometricLockEnabled: false, isBiometricLocked: false,
       enableBiometricLock: vi.fn(), disableBiometricLock: vi.fn(),
@@ -129,8 +129,8 @@ describe("Customer screens by size class", () => {
     renderApp({
       currentUser: { ...me, memberSince: null },
       notifications: [
-        { id: 7, userId: 1042, type: "credit", kind: "correction", amount: 50, previousBalance: 292, newBalance: 342, note: "Rang up 50 instead of 5", displayTime: "Today" },
-        { id: 6, userId: 1042, type: "debit", kind: "fill", amount: -50, previousBalance: 342, newBalance: 292, note: "", displayTime: "Today" },
+        { id: 7, userId: 1042, type: "credit", kind: "correction", amount: 50, previousBalance: 292, newBalance: 342, note: "Rang up 50 instead of 5", timestamp: new Date().toISOString(), displayTime: "Today" },
+        { id: 6, userId: 1042, type: "debit", kind: "fill", amount: -50, previousBalance: 342, newBalance: 292, note: "", timestamp: new Date(Date.now() - 60000).toISOString(), displayTime: "Today" },
       ],
     });
     await user.click(document.getElementById("vh2o-top-nav-tracker") || document.getElementById("vh2o-bottom-nav-tracker"));

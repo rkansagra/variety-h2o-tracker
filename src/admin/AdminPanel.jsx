@@ -5,13 +5,14 @@ import { useUser } from "../userContext";
 import { ICON_SIZE, buttonProps, useDialog } from "../lib/ui";
 import { WATER_TYPE_LABELS, isActiveCustomer, ledgerLabel } from "../lib/customers";
 import { styles } from "../styles";
+import { UNDO_NOTE } from "../lib/counter";
 import AdminUserRow from "./AdminUserRow";
-import AssistantPanel from "./AssistantPanel";
 
-// The admin's Home tab: the "Ask the ledger" assistant, Add customer, customer search/list beside
-// one customer's card, plus the credit/debit confirmation and full-history sheets. The list state
-// (search, filter, sort, selection) and the assistant conversation come from MainApp in `view`
-// so they survive switching tabs; the selected customer comes from the URL
+// The admin's Customers page, counter first (ROADMAP item F): a search box on top, the matching
+// customers beside one customer's card (Filled/Bought with Undo; see AdminUserRow), Add customer,
+// and the full-history sheet. "Ask the ledger" has its own tab (/admin/assistant). The list state
+// (search, filter, sort) comes from MainApp in `view` so it survives switching tabs; the selected
+// customer comes from the URL
 // (`/admin/customers/:customerId`). The database does the searching (searchCustomers()), so only the
 // customers a search matched ever reach this screen.
 export default function AdminPanel({ view, sizeClass }) {
@@ -22,12 +23,8 @@ export default function AdminPanel({ view, sizeClass }) {
   const {
     searchQuery, setSearchQuery, adminFilter, setAdminFilter, adminSort, setAdminSort,
     selectedCustomerId,
-    assistantTurns, setAssistantTurns,
   } = view;
   const navigate = useNavigate();
-  const [pendingAdjustment, setPendingAdjustment] = useState(null); // { user, amount, note }
-  const [adjustmentError, setAdjustmentError] = useState("");
-  const [isAdjusting, setIsAdjusting] = useState(false);
   const [historyUser, setHistoryUser] = useState(null);
   const [historyTransactions, setHistoryTransactions] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
@@ -98,31 +95,7 @@ export default function AdminPanel({ view, sizeClass }) {
       cancelled = true;
     };
   }, [selectedCustomerId, dataVersion, getCustomer]);
-  const confirmSheetRef = useDialog(Boolean(pendingAdjustment), () => {
-    if (!isAdjusting) setPendingAdjustment(null);
-  });
   const historySheetRef = useDialog(Boolean(historyUser), () => setHistoryUser(null));
-
-  const requestAdjustment = (user, amount, note) => {
-    setAdjustmentError("");
-    setPendingAdjustment({ user, amount, note });
-  };
-
-  const confirmAdjustment = async () => {
-    if (!pendingAdjustment) {
-      return;
-    }
-    setIsAdjusting(true);
-    setAdjustmentError("");
-    const result = await adjustGallons(pendingAdjustment.user.profileId, pendingAdjustment.amount, pendingAdjustment.note);
-    setIsAdjusting(false);
-    if (!result.ok) {
-      setAdjustmentError(result.message || "Unable to apply this change");
-      return;
-    }
-    setPendingAdjustment(null);
-    refreshData();
-  };
 
   // Runs an edit, then re-fetches what's on screen if it worked. Returns the edit's result.
   const thenRefresh = async (edit) => {
@@ -130,6 +103,9 @@ export default function AdminPanel({ view, sizeClass }) {
     if (result.ok) refreshData();
     return result;
   };
+  // Filled/Bought save at once; Undo reverses the entry with a correction (ROADMAP item F).
+  const handleAdjust = (user, delta, note) => thenRefresh(adjustGallons(user.profileId, delta, note));
+  const handleUndo = (transactionId) => thenRefresh(correctTransaction(transactionId, UNDO_NOTE));
   const handleUpdateWaterType = (user, waterType) => thenRefresh(updateWaterType(user.profileId, waterType));
   const handleSetEmail = (user, email) => thenRefresh(setCustomerEmail(user.profileId, email));
 
@@ -202,8 +178,7 @@ export default function AdminPanel({ view, sizeClass }) {
   return (
     <>
       <div id="vh2o-admin-manage-users" className="vh2o-admin" style={{ marginTop: 20 }}>
-        <div id="vh2o-admin-manage-users-title" style={styles.sectionTitle}>Admin: Customers</div>
-        <AssistantPanel turns={assistantTurns} setTurns={setAssistantTurns} />
+        <h1 id="vh2o-admin-manage-users-title" style={styles.sectionTitle}>Admin: Customers</h1>
         {(() => {
           const pct = summary?.total > 0 ? Math.round((summary.active / summary.total) * 100) : 0;
           // Results for an older search (or none yet) aren't shown under the current one.
@@ -219,6 +194,22 @@ export default function AdminPanel({ view, sizeClass }) {
 
           const list = (
             <div id="vh2o-admin-customer-list" className="vh2o-admin-list">
+              <div>
+                <label htmlFor="vh2o-admin-user-search-input" style={styles.fieldLabel}>Find a customer</label>
+                <input
+                  id="vh2o-admin-user-search-input"
+                  type="search"
+                  autoComplete="off"
+                  placeholder="Customer number or name (3+ characters)"
+                  // Ready to type on the staff laptop (any window wider than a phone); not on a
+                  // phone, where it would pop up the keyboard.
+                  autoFocus={!isPhone && selectedCustomerId == null}
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  className="vh2o-counter-search"
+                  style={{ ...styles.input, marginBottom: 0 }}
+                />
+              </div>
               <div id="vh2o-admin-active-summary" className="vh2o-admin-muted">
                 {summary ? `${summary.active} active / ${summary.total} total customers (${pct}%)` : "\u00a0"}
               </div>
@@ -266,17 +257,6 @@ export default function AdminPanel({ view, sizeClass }) {
                   + Add customer
                 </button>
               )}
-              <div>
-                <label htmlFor="vh2o-admin-user-search-input" style={styles.fieldLabel}>Search customers</label>
-                <input
-                  id="vh2o-admin-user-search-input"
-                  type="text"
-                  placeholder="Type 3+ characters of a name, email, or ID"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  style={{ ...styles.input, marginBottom: 0 }}
-                />
-              </div>
               <div className="vh2o-chip-row" role="group" aria-label="Filter customers">
                 {[["all", "All"], ["active", "Active"], ["inactive", "Inactive"], ["nologin", "No login yet"]].map(([value, label]) => (
                   <button
@@ -357,7 +337,9 @@ export default function AdminPanel({ view, sizeClass }) {
               <AdminUserRow
                 key={selected.id}
                 user={selected}
-                onRequestAdjustment={requestAdjustment}
+                onAdjust={handleAdjust}
+                onUndo={handleUndo}
+                autoFocusAmount={!isPhone}
                 onViewHistory={openHistory}
                 onUpdateWaterType={handleUpdateWaterType}
                 onSetEmail={handleSetEmail}
@@ -366,7 +348,7 @@ export default function AdminPanel({ view, sizeClass }) {
             </div>
           ) : (
             <p id="vh2o-admin-customer-detail-empty" className="vh2o-admin-detail-panel vh2o-admin-placeholder">
-              Select a customer to see their balance, adjust gallons, or view history.
+              Find a customer to record a fill or a purchase.
             </p>
           );
 
@@ -378,79 +360,6 @@ export default function AdminPanel({ view, sizeClass }) {
           );
         })()}
       </div>
-
-      {/* Credit/debit confirmation sheet */}
-      {pendingAdjustment && (
-        <div
-          id="vh2o-admin-confirm-overlay"
-          style={{
-            position: "absolute", inset: 0,
-            background: "var(--vh2o-scrim)",
-            display: "flex", alignItems: "flex-end",
-            zIndex: 100,
-          }}
-          onClick={() => !isAdjusting && setPendingAdjustment(null)}
-        >
-          <div
-            id="vh2o-admin-confirm-sheet"
-            ref={confirmSheetRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Confirm gallon adjustment"
-            style={{
-              width: "100%",
-              background: "var(--vh2o-sheet)",
-              borderTop: "1px solid var(--vh2o-border-strong)",
-              borderRadius: "20px 20px 0 0",
-              padding: "20px 16px 36px",
-              display: "flex",
-              flexDirection: "column",
-              gap: 10,
-            }}
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div style={{ ...styles.sectionTitle, marginBottom: 4 }}>
-              {pendingAdjustment.amount > 0 ? "Add gallons (bought)" : "Take off gallons (filled)"}
-            </div>
-            <div id="vh2o-admin-confirm-message" style={{ fontSize: 14, color: "var(--vh2o-text)", lineHeight: 1.6 }}>
-              <strong>{pendingAdjustment.user.name}</strong> {pendingAdjustment.amount > 0 ? "bought" : "filled"} <strong>{Math.abs(pendingAdjustment.amount)} gal</strong> today
-              <br />
-              New balance: {pendingAdjustment.user.gallons} → {Math.max(0, pendingAdjustment.user.gallons + pendingAdjustment.amount)}
-              {pendingAdjustment.note && (
-                <>
-                  <br />
-                  <span style={{ color: "var(--vh2o-text-muted)", fontSize: 12 }}>Note: {pendingAdjustment.note}</span>
-                </>
-              )}
-            </div>
-            {adjustmentError && (
-              <p id="vh2o-admin-confirm-error" style={{ color: "var(--vh2o-danger)", fontSize: 12 }}>{adjustmentError}</p>
-            )}
-            <button
-              id="vh2o-admin-confirm-submit"
-              onClick={confirmAdjustment}
-              disabled={isAdjusting}
-              style={{ ...styles.loginBtn, opacity: isAdjusting ? 0.6 : 1 }}
-            >
-              {isAdjusting ? "Applying…" : "Confirm"}
-            </button>
-            <button
-              id="vh2o-admin-confirm-cancel"
-              onClick={() => setPendingAdjustment(null)}
-              disabled={isAdjusting}
-              style={{
-                padding: "12px",
-                background: "var(--vh2o-surface-subtle)",
-                border: "1px solid var(--vh2o-border)",
-                borderRadius: 14, color: "var(--vh2o-text-muted)",
-                fontSize: 14, fontWeight: 700, cursor: "pointer", fontFamily: "inherit",
-              }}
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      )}
 
       {/* Full transaction history sheet */}
       {historyUser && (

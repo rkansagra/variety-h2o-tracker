@@ -6,7 +6,7 @@ import BrandLogo from "./BrandLogo";
 export default function CrashScreen() {
   return (
     <div id="vh2o-crash" className="vh2o-root vh2o-auth" style={styles.root}>
-      <div className="vh2o-phone" style={styles.phone}>
+      <main className="vh2o-phone" style={styles.phone}>
         <div style={{ padding: "48px 24px 32px" }}>
           <BrandLogo className="vh2o-auth-logo" />
           <h1 style={styles.pageTitle}>Something went wrong</h1>
@@ -18,7 +18,7 @@ export default function CrashScreen() {
             Reload
           </button>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

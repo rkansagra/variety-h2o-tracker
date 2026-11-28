@@ -51,6 +51,9 @@ const fetchCustomerSummary = async () => {
   return { ok: true, total: Number(row.total_customers ?? 0), active: Number(row.active_customers ?? 0) };
 };
 
+// Entries per page on the customer's /history screen.
+const HISTORY_PAGE_SIZE = 50;
+
 // Owns auth/session state, the signed-in user's own profile and recent transactions, and exposes
 // every action that talks to Supabase (including the admin's customer search). Components read
 // it with useUser().
@@ -316,15 +319,23 @@ export function UserProvider({ children }) {
     setIsBiometricLocked(enabled);
   }
 
-  // Re-locks every time the app is foregrounded again (app switcher, screen lock, etc.), not
-  // just at cold start -- matches how a banking-app-style biometric gate is expected to behave.
+  // Re-locks every time the app comes back from the background (app switcher, home screen, screen
+  // off), not just at cold start, like a banking app. Only after a real trip to the background:
+  // Android reports isActive true on every resume, including when the fingerprint prompt (its own
+  // see-through screen) closes, so locking on that alone undid every unlock. Capacitor reports
+  // isActive false only once the app is fully hidden, which the prompt never causes. The lock
+  // goes on when the app returns, not when it leaves, so the lock screen's prompt opens in front.
   useEffect(() => {
     if (Capacitor.getPlatform() === "web" || !biometricLockEnabled) {
       return;
     }
 
+    let wentToBackground = false;
     const listenerPromise = CapacitorApp.addListener("appStateChange", ({ isActive }) => {
-      if (isActive) {
+      if (!isActive) {
+        wentToBackground = true;
+      } else if (wentToBackground) {
+        wentToBackground = false;
         setIsBiometricLocked(true);
       }
     });
@@ -533,7 +544,49 @@ export function UserProvider({ children }) {
       return { ok: false, message: error.message };
     }
 
-    return { ok: true, newBalance: data.gallons };
+    // The entry just written, so the counter screen's Undo can correct exactly it.
+    // admin_adjust_gallons() returns the profile, not the entry, so look up this admin's newest
+    // entry for that customer and amount. If the lookup fails the change still stands; only Undo
+    // is unavailable (the entry can still be corrected from Full history).
+    const { data: written } = await supabase
+      .from("gallon_transactions")
+      .select("id")
+      .eq("user_profile_id", profileId)
+      .eq("actor_profile_id", currentUser?.profileId)
+      .eq("amount", amount)
+      .order("id", { ascending: false })
+      .limit(1);
+
+    return { ok: true, newBalance: data.gallons, transactionId: written?.[0]?.id ?? null };
+  };
+
+  // The signed-in customer's own history for /history, newest first, a page at a time. RLS
+  // limits the rows to their own. `before` is the last id already shown; `hasMore` says whether
+  // to offer another page.
+  const fetchMyHistory = async ({ before = null } = {}) => {
+    if (!currentUser?.profileId) {
+      return { ok: false, message: "Not signed in" };
+    }
+    let query = supabase
+      .from("gallon_transactions")
+      .select("id, user_profile_id, amount, previous_balance, new_balance, note, created_at, kind, corrects_transaction_id")
+      .eq("user_profile_id", currentUser.profileId)
+      .order("id", { ascending: false })
+      .limit(HISTORY_PAGE_SIZE + 1);
+    if (before != null) {
+      query = query.lt("id", before);
+    }
+    const { data, error } = await query;
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+    const rows = data || [];
+    const owner = { [currentUser.profileId]: currentUser };
+    return {
+      ok: true,
+      entries: rows.slice(0, HISTORY_PAGE_SIZE).map((row) => mapTransactionToNotification(row, owner)),
+      hasMore: rows.length > HISTORY_PAGE_SIZE,
+    };
   };
 
   const fetchUserHistory = async (profileId) => {
@@ -556,6 +609,7 @@ export function UserProvider({ children }) {
         previousBalance: transaction.previous_balance,
         newBalance: transaction.new_balance,
         note: transaction.note || "",
+        timestamp: transaction.created_at,
         displayTime: new Date(transaction.created_at).toLocaleString(),
         type: transaction.amount > 0 ? "credit" : "debit",
         kind: transaction.kind || null,
@@ -672,6 +726,7 @@ export function UserProvider({ children }) {
         logout,
         adjustGallons,
         fetchUserHistory,
+        fetchMyHistory,
         correctTransaction,
         setCustomerEmail,
         anonymizeCustomer,

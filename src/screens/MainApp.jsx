@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { Suspense, lazy, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
-import { House, IceCreamCone, MapPin, Settings, Store, Users } from "lucide-react";
+import { House, IceCreamCone, MapPin, MessageSquareText, Settings, Store, Users } from "lucide-react";
 import { useUser } from "../userContext";
 import { ICON_SIZE, buttonProps, useSizeClass } from "../lib/ui";
 import { initialsFor } from "../lib/format";
@@ -8,11 +8,24 @@ import { styles, css } from "../styles";
 import BiometricLockScreen from "./BiometricLockScreen";
 import TrackerTab from "./tabs/TrackerTab";
 import MenuTab from "./tabs/MenuTab";
-import LocationTab from "./tabs/LocationTab";
-import SettingsTab from "./tabs/SettingsTab";
-import AdminPanel from "../admin/AdminPanel";
-import MenuEditor from "../admin/MenuEditor";
 import BrandLogo from "../components/BrandLogo";
+
+// Home and the menu load with the app (every visit starts on one of them); the other sections
+// load when first opened, so a visitor browsing the menu never downloads the admin screens.
+const loadAdminPanel = () => import("../admin/AdminPanel");
+const loadMenuEditor = () => import("../admin/MenuEditor");
+const loadAssistantPanel = () => import("../admin/AssistantPanel");
+const HistoryScreen = lazy(() => import("./HistoryScreen"));
+const LocationTab = lazy(() => import("./tabs/LocationTab"));
+const SettingsTab = lazy(() => import("./tabs/SettingsTab"));
+const AdminPanel = lazy(loadAdminPanel);
+const MenuEditor = lazy(loadMenuEditor);
+const AssistantPanel = lazy(loadAssistantPanel);
+
+// Shown for the moment a section's code is loading.
+function SectionLoading() {
+  return <p id="vh2o-section-loading" style={{ color: "var(--vh2o-text-subtle)", padding: "20px 16px" }}>Loading…</p>;
+}
 
 // The four sections, each its own URL. The first one is Home for customers and Customers for the
 // admin; its DOM IDs stay `tracker` either way (TEST_IDS.md).
@@ -20,7 +33,7 @@ function navItems(isAdmin, adminPath) {
   return [
     isAdmin
       ? { key: "tracker", to: adminPath, match: "/admin", icon: Users, label: "Customers" }
-      : { key: "tracker", to: "/", match: "/", icon: House, label: "Home" },
+      : { key: "tracker", to: "/", match: ["/", "/history"], icon: House, label: "Home" },
     { key: "menu", to: "/menu", match: "/menu", icon: IceCreamCone, label: "Menu" },
     { key: "locations", to: "/location", match: "/location", icon: MapPin, label: "Location" },
     { key: "settings", to: "/settings", match: "/settings", icon: Settings, label: "Settings" },
@@ -28,6 +41,7 @@ function navItems(isAdmin, adminPath) {
 }
 
 function isActive(pathname, match) {
+  if (Array.isArray(match)) return match.some((m) => isActive(pathname, m));
   return match === "/" ? pathname === "/" : pathname === match || pathname.startsWith(`${match}/`);
 }
 
@@ -42,9 +56,10 @@ function HomeRoute({ sizeClass }) {
   return <TrackerTab sizeClass={sizeClass} />;
 }
 
-// `/admin`, `/admin/customers/:customerId`, and `/admin/menu`: admin only. The selected customer
-// lives in the URL, so the browser's back button (and Android's) goes from a customer back to the
-// list. A switcher at the top moves between Customers and "Menu & hours".
+// `/admin`, `/admin/customers/:customerId`, `/admin/assistant`, and `/admin/menu`: admin only. The
+// selected customer lives in the URL, so the browser's back button (and Android's) goes from a
+// customer back to the list. A switcher at the top moves between Customers (the counter screen,
+// ROADMAP item F), "Ask the ledger", and "Menu & hours".
 function AdminRoute({ adminView, sizeClass, page = "customers" }) {
   const { currentUser, isLoading } = useUser();
   const { customerId } = useParams();
@@ -60,14 +75,20 @@ function AdminRoute({ adminView, sizeClass, page = "customers" }) {
             aria-pressed={page === "customers"} onClick={() => navigate("/admin")}>
             <Users size={ICON_SIZE.inline + 4} aria-hidden="true" /> Customers
           </button>
+          <button id="vh2o-admin-subnav-assistant" type="button"
+            aria-pressed={page === "assistant"} onClick={() => navigate("/admin/assistant")}>
+            <MessageSquareText size={ICON_SIZE.inline + 4} aria-hidden="true" /> Ask the ledger
+          </button>
           <button id="vh2o-admin-subnav-menu" type="button"
             aria-pressed={page === "menu"} onClick={() => navigate("/admin/menu")}>
             <Store size={ICON_SIZE.inline + 4} aria-hidden="true" /> Edit menu &amp; hours
           </button>
         </div>
-        {page === "menu"
-          ? <MenuEditor />
-          : <AdminPanel view={{ ...adminView, selectedCustomerId }} sizeClass={sizeClass} />}
+        {page === "menu" && <MenuEditor />}
+        {page === "assistant" && (
+          <AssistantPanel turns={adminView.assistantTurns} setTurns={adminView.setAssistantTurns} />
+        )}
+        {page === "customers" && <AdminPanel view={{ ...adminView, selectedCustomerId }} sizeClass={sizeClass} />}
       </div>
     </div>
   );
@@ -101,6 +122,15 @@ export function MainApp() {
     searchQuery, setSearchQuery, adminFilter, setAdminFilter, adminSort, setAdminSort,
     assistantTurns, setAssistantTurns,
   };
+
+  // Once the admin is signed in, fetch the admin screens in the background, so the counter opens
+  // without a wait.
+  useEffect(() => {
+    if (!isAdmin) return;
+    void loadAdminPanel();
+    void loadMenuEditor();
+    void loadAssistantPanel();
+  }, [isAdmin]);
 
   const sizeClass = useSizeClass();
   const isDesktop = sizeClass === "desktop";
@@ -159,32 +189,38 @@ export function MainApp() {
           <header id="vh2o-app-header" className="vh2o-appbar">
             <BrandLogo id="vh2o-app-header-logo" className="vh2o-appbar-logo" />
             {currentUser && (
+              // The spoken name starts with the initials the button shows, so voice control
+              // ("tap MD") and screen readers agree with what's on screen.
               <button id="vh2o-app-header-account" type="button" className="vh2o-appbar-avatar"
-                aria-label="Settings" onClick={() => navigate("/settings")}>
+                aria-label={`${initialsFor(currentUser.name, currentUser.email)}, Settings`} onClick={() => navigate("/settings")}>
                 {initialsFor(currentUser.name, currentUser.email)}
               </button>
             )}
           </header>
         )}
 
-        {/* Current section */}
-        <div
+        {/* Current section: the page's main landmark, so screen readers can jump straight to it. */}
+        <main
           id="vh2o-app-content"
           className={`vh2o-content${onAdminPage ? " vh2o-content--wide" : ""}`}
           style={styles.content}
         >
+          <Suspense fallback={<SectionLoading />}>
           <Routes>
             <Route index element={<HomeRoute sizeClass={sizeClass} />} />
             <Route path="menu" element={<MenuTab isDesktop={isDesktop} />} />
             <Route path="menu/:categoryId" element={<MenuTab isDesktop={isDesktop} />} />
             <Route path="location" element={<LocationTab />} />
             <Route path="settings" element={<SettingsTab />} />
+            <Route path="history" element={<HistoryScreen />} />
             <Route path="admin" element={<AdminRoute adminView={adminView} sizeClass={sizeClass} />} />
             <Route path="admin/customers/:customerId" element={<AdminRoute adminView={adminView} sizeClass={sizeClass} />} />
+            <Route path="admin/assistant" element={<AdminRoute adminView={adminView} sizeClass={sizeClass} page="assistant" />} />
             <Route path="admin/menu" element={<AdminRoute adminView={adminView} sizeClass={sizeClass} page="menu" />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </div>
+          </Suspense>
+        </main>
 
         {/* Bottom nav bar (phone and tablet; desktop uses the top bar) */}
         {!isDesktop && (

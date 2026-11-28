@@ -170,7 +170,14 @@ To set it up on a project:
 
 Without the API key the function answers "The assistant isn't set up yet (no API key)".
 
-## 9) Auth history and future plans
+## 9) Nightly backups
+
+The free plan has no backups, so a GitHub Action dumps the app's tables every night as
+`backup_reader`, a read-only login that `schema.sql` creates without a password. Setup (an age
+key pair, the login's password, and one GitHub secret) and the restore steps are in
+[docs/BACKUP_RESTORE.md](docs/BACKUP_RESTORE.md).
+
+## 10) Auth history and future plans
 
 Customer/admin auth briefly switched to phone number + password (to avoid email friction and set
 up future SMS features), then was reverted back to email + password, and in 2026-11 customers

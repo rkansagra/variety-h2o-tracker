@@ -4,9 +4,9 @@ A prepaid-water ledger for a family-owned water and ice cream shop in Tucson, Ar
 buy gallons of purified water in advance and fill their jugs over time; the app replaced the paper
 index card that tracked each customer's balance.
 
-**Live:** [varietyh2o.com](https://varietyh2o.com) · Android on
-[Google Play](https://play.google.com/store/apps/details?id=com.varietyh2o.app) · iOS as an
-installable web app
+**Live:** [varietyh2o.com](https://varietyh2o.com) (since September 2026) · Android on
+[Google Play](https://play.google.com/store/apps/details?id=com.varietyh2o.app) (since October
+2026) · iOS as an installable web app
 
 <table>
   <tr>
@@ -27,11 +27,14 @@ installable web app
 
 ## What it does
 
-- **Customers** see their gallon balance and recent fills and purchases, updated live when staff
-  ring them up. They sign in with a 6-digit code sent to their email; there are no passwords.
-- **Staff** look up a customer, record "Bought" or "Filled", add new customers, and handle
-  account-deletion requests. An admin-only assistant answers plain-language questions about the
-  ledger ("Who hasn't come in for 60 days?").
+- **Customers**, almost always on their phones, see their gallon balance and every fill and
+  purchase, grouped by day with any note from staff, updated live when staff ring them up. They
+  sign in with a 6-digit code sent to their email; there are no passwords.
+- **Staff** run the counter from a laptop: type 3 characters of a customer's number or name, tap jug
+  sizes (5 + 5 for two jugs) or a prepaid package, and press Filled or Bought. It saves at once
+  and offers Undo for 10 seconds instead of asking "are you sure?" every time. Staff also add
+  customers and handle account-deletion requests. On its own tab, an admin-only assistant answers
+  plain-language questions about the ledger ("Who hasn't come in for 60 days?").
 - **Everyone** can browse the menu and find the store. The menu, prices, and hours live in the
   database and the owners edit them in the app, with every change logged; offline, the app shows
   the last menu it loaded.
@@ -39,8 +42,9 @@ installable web app
   iOS home-screen app.
 - Light by default, dark when the device is: one set of color tokens drives both themes.
 
-About 400 customer records were migrated from the shop's existing list; customers link their own
-login on their next visit.
+About 400 customer records were migrated from the shop's existing list. Each customer moves off
+paper on their next visit: staff credit the balance from their index card, retire the card, and
+the customer signs in with their email, which links their login to their record.
 
 ## Architecture
 
@@ -92,7 +96,8 @@ including the admin, can't update `gallons` at all. Column grants allow writing 
 the caller is an admin, locks the customer's row so two registers can't race, refuses to go below
 zero, and writes the balance and its ledger row in the same transaction. The ledger and the
 balance can't drift apart. A mistake is never edited away: staff record a correction that
-reverses it, linked to the original and with a note saying why. `profile_writes.test.sql` and
+reverses it, linked to the original and with a note saying why. The counter's Undo works the same
+way, so it's a correction the customer can see in their history, not a deleted row. `profile_writes.test.sql` and
 `ledger.test.sql` try each forbidden write and expect the database to refuse it.
 
 ### Passwordless sign-up that links accounts safely
@@ -107,7 +112,8 @@ would know its password. The browser never chooses which record to link.
 ### No browser holds the customer list
 Searching happens in the database (`admin_search_customers()`): matching, filtering, sorting, and
 a 3-character minimum, with LIKE wildcards escaped. The admin's browser only ever sees the
-customers a search matched. Customers load only their own record and their 5 latest entries.
+customers a search matched. Customers load only their own record and their 5 latest entries;
+their full history loads a page at a time, only if they open it.
 
 ### A read-only AI assistant
 "Ask the ledger" runs Claude in a Supabase Edge Function. The API key never reaches the browser.
@@ -124,12 +130,22 @@ remaining string is scrubbed of email addresses and URL query strings (Supabase 
 there). That scrubbing has its own tests. Each report names the commit it came from, so Sentry can
 point at the change that likely caused it. Production builds upload source maps for readable stack
 traces, then delete them, so the site never serves them. Development, tests, and preview builds
-send nothing.
+send nothing. Sentry itself loads only after the page has finished loading; errors before then
+are queued and sent once it's ready.
 
 ### Layout by window size, not device
 Phone, tablet, and desktop layouts come from the actual window size (`useSizeClass()`), not
 user-agent sniffing. A resized browser window or an iPad in split view gets the right layout.
 Desktop swaps the bottom tab bar for a top bar.
+
+### A first load that's only what the page needs
+Every visit starts on the menu or a customer's Home, so only those ship with the app. Every other
+screen loads its own small file when first opened: sign-in, history, location, settings, and the
+admin's counter, assistant, and menu editor (fetched in the background once the admin signs in).
+Error reporting loads after the page does. That cut the first download from 680 kB to 523 kB
+(198 kB to 153 kB compressed); most of the rest is React and the Supabase client. The font is
+served from the site, not Google Fonts, so nothing third-party blocks the first paint, and the
+logo comes in sizes that match where it's drawn.
 
 <p>
   <img src="docs/screenshots/tablet-menu.png" alt="The menu on a tablet" width="340">
@@ -138,9 +154,10 @@ Desktop swaps the bottom tab bar for a top bar.
 
 ## Testing
 
-- **198 unit and component tests** (Vitest + React Testing Library) against a hand-built fake of
-  the Supabase client, so they never touch real data.
-- **6 SQL test suites** for what the client can't check: RLS, grants, and the security-sensitive
+- **231 unit and component tests** (Vitest + React Testing Library) against a hand-built fake of
+  the Supabase client, so they never touch real data. They include automated accessibility checks
+  (axe-core) of the screens behind sign-in, which Lighthouse can't reach.
+- **7 SQL test suites** for what the client can't check: RLS, grants, and the security-sensitive
   functions. Each seeds synthetic data and rolls back.
 - **CI on every pull request** (GitHub Actions) runs lint, unit tests, and the build. It also
   builds the database from `schema.sql` twice on plain Postgres, proving it re-runs, then runs

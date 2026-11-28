@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { createSupabaseMock } from "./test/supabaseMock.js";
 import { fakeAdminServer } from "./test/fakeAdminServer.js";
+import { sectionLoaded } from "./test/lazy.js";
 
 vi.mock("./lib/supabaseClient", () => {
   const { client } = createSupabaseMock();
@@ -96,6 +97,7 @@ describe("Routes: where / sends each kind of visitor", () => {
     setWindow(1440, 900);
     renderAt("/", { currentUser: ADMIN });
     await waitFor(() => expect(currentPath).toBe("/admin"));
+    await sectionLoaded("vh2o-admin-manage-users");
     expect(document.getElementById("vh2o-admin-manage-users")).toBeInTheDocument();
     expect(document.getElementById("vh2o-top-nav-tracker")).toHaveTextContent("Customers");
     expect(document.getElementById("vh2o-top-nav-tracker")).toHaveAttribute("aria-current", "page");

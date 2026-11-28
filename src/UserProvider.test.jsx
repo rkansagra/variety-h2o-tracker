@@ -248,6 +248,11 @@ describe("UserProvider / admin actions", () => {
   it("credits and debits through admin_adjust_gallons with the customer's profile id", async () => {
     state.rpcResults.admin_adjust_gallons = (args) => ({ data: { gallons: 100 + args.delta }, error: null });
     const getCtx = await renderAsAdmin();
+    // The entry each adjustment wrote, looked up for the counter's Undo.
+    sharedMock.state.responses.gallon_transactions = (chain) => {
+      const amount = chain.find(([name, args]) => name === "eq" && args[0] === "amount")?.[1][1];
+      return { data: [{ id: amount > 0 ? 501 : 502 }], error: null };
+    };
 
     let credit;
     let debit;
@@ -258,8 +263,16 @@ describe("UserProvider / admin actions", () => {
 
     expect(sharedMock.client.rpc).toHaveBeenCalledWith("admin_adjust_gallons", { target_profile_id: "p-42", delta: 25, note: "5 gal jug" });
     expect(sharedMock.client.rpc).toHaveBeenCalledWith("admin_adjust_gallons", { target_profile_id: "p-42", delta: -10, note: null });
-    expect(credit).toEqual({ ok: true, newBalance: 125 });
-    expect(debit).toEqual({ ok: true, newBalance: 90 });
+    expect(credit).toEqual({ ok: true, newBalance: 125, transactionId: 501 });
+    expect(debit).toEqual({ ok: true, newBalance: 90, transactionId: 502 });
+    // Looked up as this admin's newest entry for that customer and amount. Found by its filter, not
+    // as the last query: the provider's own refresh can query the ledger at the same moment.
+    const lookup = sharedMock.state.calls
+      .filter((c) => c.table === "gallon_transactions" && c.steps.some(([name, column]) => name === "eq" && column === "actor_profile_id"))
+      .at(-1);
+    expect(lookup.steps).toEqual(expect.arrayContaining([
+      ["eq", "user_profile_id", "p-42"], ["eq", "actor_profile_id", "p-admin"], ["eq", "amount", -10],
+    ]));
   });
 
   it("passes the server's refusal through (e.g. a debit below zero)", async () => {

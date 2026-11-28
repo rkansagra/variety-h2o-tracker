@@ -1,0 +1,131 @@
+name: Backup
+
+# Nightly encrypted backup of the app's database tables (ROADMAP item M); restore steps are in
+# docs/BACKUP_RESTORE.md. The free Supabase plan has no backups of its own.
+#
+# - Logs in as backup_reader (supabase/schema.sql), which can read the app's tables but never
+#   write, through the secret SUPABASE_BACKUP_DB_URL (Supabase's session-pooler address; GitHub's
+#   runners can't reach the direct one).
+# - Encrypts with the public age key in .github/backup-recipient.txt before anything is stored.
+#   Only the owners' private key can read a backup; it is never in this repo or in GitHub.
+# - Keeps each night's file as a private artifact of this (private) repo for 90 days.
+# - Logs only table names and row counts, never data.
+
+on:
+  schedule:
+    - cron: "17 10 * * *" # 3:17 AM in Tucson (UTC-7 all year)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    # Only here: the public portfolio copy of this repo has no database secret, so the job would
+    # fail there every night.
+    if: github.repository == 'rkansagra/VH2O'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/backup-recipient.txt
+          sparse-checkout-cone-mode: false
+
+      - name: Install age
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq age
+
+      - name: Dump, check, and encrypt
+        env:
+          DB_URL: ${{ secrets.SUPABASE_BACKUP_DB_URL }}
+        run: |
+          set -euo pipefail
+          umask 077
+          if [ -z "${DB_URL:-}" ]; then
+            echo "::error::The SUPABASE_BACKUP_DB_URL secret isn't set (docs/BACKUP_RESTORE.md)."
+            exit 1
+          fi
+          RECIPIENT="$(tr -d '[:space:]' < .github/backup-recipient.txt)"
+          case "$RECIPIENT" in
+            age1*) ;;
+            *) echo "::error::.github/backup-recipient.txt doesn't hold an age public key."; exit 1 ;;
+          esac
+
+          WORK="$RUNNER_TEMP/backup"
+          mkdir -p "$WORK"
+          # pg_dump from the same major version as the database (Postgres 17).
+          dump() {
+            docker run --rm -e DB_URL postgres:17 \
+              sh -c 'pg_dump "$DB_URL" --schema=public --no-owner --no-privileges "$@"' sh "$@"
+          }
+          dump --schema-only > "$WORK/schema.sql"
+          # Plain INSERTs (one row each), not COPY, so a restore can be pasted into the Supabase SQL
+          # editor with nothing installed (docs/BACKUP_RESTORE.md). Replica mode turns off triggers
+          # and foreign-key checks while it loads: the menu change log doesn't log the restore, and
+          # rows load in any order (a correction can point at a later-numbered entry).
+          # pg_dump 17.6+ also writes \restrict/\unrestrict lines: psql-only commands (they stop a
+          # malicious server from slipping psql commands into a dump) that the SQL editor rejects
+          # as syntax errors. Nothing else in a data dump is psql-specific, so they're dropped.
+          {
+            echo "-- VH2O backup data: paste into the SQL editor after supabase/schema.sql."
+            echo "SET session_replication_role = replica;"
+            dump --data-only --column-inserts | sed -E '/^[\\](un)?restrict /d'
+            echo "SET session_replication_role = DEFAULT;"
+          } > "$WORK/data.sql"
+          if grep -qE '^[\\]' "$WORK/data.sql"; then
+            echo "::error::data.sql still has a psql-only command line; the SQL editor can't run it."
+            exit 1
+          fi
+
+          # Row counts per table, from the INSERT lines (tables with no rows show 0).
+          grep -oE '^CREATE TABLE public\.[a-z_]+' "$WORK/schema.sql" | cut -d' ' -f3 | sort | while read -r table; do
+            echo "$table $(grep -c "^INSERT INTO $table " "$WORK/data.sql" || true)"
+          done > "$WORK/counts.txt"
+
+          # A dump that's missing the customers, the ledger, the menu, or the store info is a failed
+          # backup, not a quiet one.
+          for table in profiles gallon_transactions menu_categories menu_items store_info; do
+            rows="$(awk -v t="public.$table" '$1 == t { print $2 }' "$WORK/counts.txt")"
+            if [ -z "$rows" ] || [ "$rows" -lt 1 ]; then
+              echo "::error::No rows for $table in the dump."
+              exit 1
+            fi
+          done
+
+          STAMP="$(date -u +%Y-%m-%dT%H%MZ)"
+          {
+            echo "VH2O database backup $STAMP"
+            echo "repo commit: $GITHUB_SHA"
+            docker run --rm postgres:17 pg_dump --version
+            echo "rows:"
+            cat "$WORK/counts.txt"
+          } > "$WORK/manifest.txt"
+
+          tar -C "$WORK" -czf - manifest.txt schema.sql data.sql \
+            | age -r "$RECIPIENT" -o "vh2o-backup-$STAMP.tar.gz.age"
+
+          # Row counts only (no data), so a sudden drop is visible on the run's page.
+          {
+            echo "### Backup $STAMP"
+            echo
+            echo "Encrypted file \`vh2o-backup-$STAMP.tar.gz.age\` ($(du -h "vh2o-backup-$STAMP.tar.gz.age" | cut -f1)), kept 90 days."
+            echo
+            echo "| Table | Rows |"
+            echo "|---|---|"
+            awk '{ sub(/^public\./, "", $1); print "| " $1 " | " $2 " |" }' "$WORK/counts.txt"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          rm -rf "$WORK"
+          echo "STAMP=$STAMP" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: vh2o-backup-${{ env.STAMP }}
+          path: vh2o-backup-${{ env.STAMP }}.tar.gz.age
+          retention-days: 90
+          compression-level: 0
+          if-no-files-found: error

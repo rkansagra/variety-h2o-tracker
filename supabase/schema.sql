@@ -197,6 +197,9 @@ using (
 drop policy if exists "transactions_insert_admin" on public.gallon_transactions;
 
 create index if not exists gallon_transactions_user_profile_id_idx on public.gallon_transactions (user_profile_id);
+-- The database advisor reports this one as unused; keep it. The counter's Undo looks up the entry
+-- an admin just wrote by customer and actor (adjustGallons() in UserProvider.jsx), and deleting or
+-- anonymizing a profile has to find the entries it acted on (on delete set null).
 create index if not exists gallon_transactions_actor_profile_id_idx on public.gallon_transactions (actor_profile_id);
 
 -- Atomically adjust a customer's gallon balance and record the transaction.
@@ -864,6 +867,8 @@ create table if not exists public.menu_changes (
   new_values jsonb
 );
 create index if not exists menu_changes_changed_at_idx on public.menu_changes (changed_at desc);
+-- Covers the foreign key, so deleting a profile doesn't scan the whole change log (ROADMAP item O).
+create index if not exists menu_changes_changed_by_idx on public.menu_changes (changed_by);
 
 create or replace function public.touch_updated_at()
 returns trigger
@@ -1285,3 +1290,30 @@ drop extension if exists pg_graphql;
 -- triggering role's EXECUTE privilege.
 revoke execute on function public.rls_auto_enable() from public, anon, authenticated;
 
+
+-- ---------- Nightly backup login (ROADMAP item M) ----------
+-- The free plan has no backups, so a GitHub Action (.github/workflows/backup.yml) dumps the app's
+-- tables every night, encrypted. It logs in as backup_reader, which can only read: SELECT on the
+-- public tables and sequences, BYPASSRLS so a dump sees every row (RLS would otherwise hide them
+-- all, and pg_dump refuses to run under RLS), and no write privilege or EXECUTE on any of the
+-- app's functions. A leaked backup secret can expose data but never change it. Supabase keeps
+-- the auth schema out of reach, so logins aren't backed up: after a restore, customers re-link by
+-- signing in with their email code (link_my_profile()) and the admin is re-bootstrapped
+-- (docs/BACKUP_RESTORE.md).
+--
+-- No password here (this file is public): set one in the SQL editor with
+-- `alter role backup_reader password '...'` and keep it only in the GitHub secret.
+do $$
+begin
+  if not exists (select 1 from pg_roles where rolname = 'backup_reader') then
+    create role backup_reader login bypassrls noinherit connection limit 2;
+  end if;
+end $$;
+alter role backup_reader set statement_timeout = '5min';
+grant usage on schema public to backup_reader;
+grant select on all tables in schema public to backup_reader;
+grant select on all sequences in schema public to backup_reader;
+-- Tables added later (by whoever runs this file) are readable too, so a new table can't be left
+-- out of the backup by mistake.
+alter default privileges in schema public grant select on tables to backup_reader;
+alter default privileges in schema public grant select on sequences to backup_reader;

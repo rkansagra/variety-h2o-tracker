@@ -12,10 +12,8 @@
     <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#0f1729" media="(prefers-color-scheme: dark)" />
     <title>Variety H2O + Ice Cream</title>
-    <!-- Nunito for every screen (Login/NoAccount/ForgotPassword don't render the css string from src/styles.js). -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;600;700;800;900&display=swap" />
+    <!-- Every visit reads the menu from Supabase: open that connection while the app is loading. -->
+    <link rel="preconnect" href="%VITE_SUPABASE_URL%" crossorigin />
     <!-- iOS Safari ignores manifest.json icons/display mode for "Add to Home Screen" -- without
          these it falls back to a page screenshot as the icon and opens inside Safari chrome
          instead of standalone full-screen. -->

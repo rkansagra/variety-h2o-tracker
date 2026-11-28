@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { ChevronDown, MessageSquareText } from "lucide-react";
+import { MessageSquareText } from "lucide-react";
 import { useUser } from "../userContext";
 import { ICON_SIZE } from "../lib/ui";
 import { styles } from "../styles";
@@ -25,10 +25,10 @@ const formatArgs = (args) =>
 
 // "Ask the ledger": plain-language questions about customers, balances, and visits, answered by
 // the admin-assistant Edge Function from read-only lookups. Each answer lists the lookups it
-// used. The conversation (`turns`) lives in MainApp so it survives switching tabs.
+// used. It has its own admin tab, `/admin/assistant` (ROADMAP item F). The conversation (`turns`)
+// lives in MainApp so it survives switching tabs.
 export default function AssistantPanel({ turns, setTurns }) {
   const { askAssistant } = useUser();
-  const [open, setOpen] = useState(turns.length > 0);
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useState(false);
   const [error, setError] = useState("");
@@ -53,20 +53,9 @@ export default function AssistantPanel({ turns, setTurns }) {
 
   return (
     <section id="vh2o-admin-assistant" className="vh2o-assistant">
-      <button
-        id="vh2o-admin-assistant-toggle"
-        type="button"
-        className="vh2o-assistant-toggle"
-        aria-expanded={open}
-        aria-controls="vh2o-admin-assistant-body"
-        onClick={() => setOpen((value) => !value)}
-      >
-        <MessageSquareText size={ICON_SIZE.md} aria-hidden="true" />
-        <span>Ask the ledger</span>
-        <ChevronDown size={ICON_SIZE.md} aria-hidden="true" className="vh2o-assistant-chevron" />
-      </button>
-
-      {open && (
+      <h1 style={{ ...styles.sectionTitle, display: "flex", alignItems: "center", gap: 8 }}>
+        <MessageSquareText size={ICON_SIZE.md} aria-hidden="true" /> Ask the ledger
+      </h1>
         <div id="vh2o-admin-assistant-body" className="vh2o-assistant-body">
           <p className="vh2o-admin-muted">
             Ask about customers, balances, and visits. Answers come only from read-only lookups, listed under each
@@ -177,7 +166,6 @@ export default function AssistantPanel({ turns, setTurns }) {
             </div>
           </form>
         </div>
-      )}
     </section>
   );
 }

@@ -4,24 +4,6 @@ What's next for the Variety H2O app, the decisions already made (so they aren't 
 what has shipped. Item letters and numbers are stable: code comments cite them ("ROADMAP item E").
 
 ## Next, in order
-Android 1.1 waits until H and F are done, so the Play app gets every change in one update.
-
-### H. Membership card, and history customers can read
-The customer number as a card with a QR code staff scan to open the account. History grouped by
-day, showing the staff note.
-
-### F. Counter-first admin screen
-The most frequent task is find a customer, enter gallons, choose Filled or Bought. Make that the
-admin's main screen: a large search/scan box, buttons for common jug sizes, and an undo window
-instead of a confirmation sheet. The assistant moves to its own tab.
-
-### Android 1.1
-The Play app still bundles the 1.0 web app: balances and history work, but sign-in is
-password-only and its admin "Register user" and claim-code buttons fail against today's database.
-1.1 ships everything since (emailed-code sign-in, Add customer, server-side search, the menu
-editor, the visual refresh, error reporting), with the reviewer sign-in details updated in Play.
-Android builds happen locally (they need the Android SDK and the release key), so the build should
-also tag error reports with the local git commit.
 
 ### 3. "Ask the ledger" assistant: eval suite
 The assistant is live (2026-10-16): owners ask plain-language questions about customers,
@@ -53,6 +35,9 @@ refused (changing a balance, another customer's data, prompt injection through n
   already reported.
 
 ## Decided against
+- **QR membership card and scanning** (item H, 2026-11-26): customers give their number or name at
+  the counter and staff find them in 3 characters, so a card and a scanner (or camera code) would
+  add work without saving any.
 - **Apple Sign-In and a native iOS project:** iOS ships as an installable web app, not through the
   App Store, so neither is needed. Recreate with `npx cap add ios` if that changes.
 - **Phone-number login / SMS:** tried and reverted (`ac7e935`); email codes instead.
@@ -66,11 +51,11 @@ refused (changing a balance, another customer's data, prompt injection through n
 
 ## Done
 
-**At a glance (2026-09-11 to 2026-11-25):**
+**At a glance (2026-09-11 to 2026-11-28):**
 - **Result:** a family business's paper index-card prepaid-water ledger replaced by a secured,
   tested web app at varietyh2o.com and an Android app on Google Play.
-- **Scale:** 163 commits and 52 pull requests; about 400 real customer records migrated; 198 app
-  tests and 6 database test suites, run in CI on every PR.
+- **Scale:** about 190 commits and 64 pull requests; about 400 real customer records migrated;
+  231 app tests and 7 database test suites, run in CI on every PR.
 - **Stack:** React + Vite + Capacitor (Android), Supabase (Postgres, Auth, Row Level Security,
   Realtime, Edge Functions), Netlify, Resend, Sentry, GitHub Actions, the Claude API.
 - **How it was built:** with Claude Code working against live services through MCP servers
@@ -80,7 +65,27 @@ refused (changing a balance, another customer's data, prompt injection through n
 The app started as a React + Vite + Capacitor scaffold (2026-04-08) with placeholder data and an
 unsecured database.
 
-### Architecture and design audit (2026-11-24 to 11-25)
+### Android 1.1 (2026-11-27 to 11-28)
+The Play app had bundled the 1.0 web app since October, and 1.0 no longer worked against the
+database: retiring claim codes (PR #41) dropped a column it asked for, so a password sign-in went
+through but loaded no data. 1.1 (versionCode 5) ships everything since: emailed-code sign-in, the
+visual refresh, error reporting, history by day, and the admin screens. Sent to Play review on
+2026-11-28.
+- **N. Release checks** (PR #63): backups and phone-to-phone transfers are off
+  (`allowBackup="false"` plus data extraction rules for Android 12+), so a sign-in session never
+  leaves the phone. 1.0 had registered a caching service worker, which would have shown 1.0 on the first
+  launch after the update, so the Android build ships one that deletes its cache and removes
+  itself. `npm run build:android` tags error reports with the local git commit (steps in
+  `docs/DEVELOPMENT.md`). Play's Data safety form now lists crash logs and diagnostics (collected
+  for analytics, not shared) and the emailed-code sign-in; the reviewer account has a new password.
+- **Upgrade test on an emulator** (Google Play image, through internal testing): 1.0 from Play
+  updated to 1.1, which opened as 1.1 and still signed in.
+- **Fingerprint unlock fixed** (PR #64): Android's prompt is its own see-through screen, and
+  closing it counted as the app coming back, so every unlock locked again at once. The app now
+  re-locks only after it has really been in the background. The lock screen's "Log out instead"
+  button was unreadable on the light theme; it now uses the secondary button style.
+
+### Architecture and design audit (2026-11-24 to 11-26)
 A review asked how the app would be built from scratch, knowing what we know now. The money parts
 stayed (one ledger function, column grants and RLS, `schema.sql` with SQL tests, a read-only
 assistant); most of what changed above them dated from the starter template.
@@ -109,6 +114,50 @@ assistant); most of what changed above them dated from the starter template.
   customer (no user, IP, cookies, or console output; emails and URL queries scrubbed). A crash shows
   a reload screen. Production builds upload source maps without serving them, and each release is
   tied to its commit.
+- **H. History customers can read** (PR #56): Home's recent activity and a full `/history` page
+  (loaded 50 at a time) are grouped by store-local day, and every entry shows its staff note, not
+  only corrections; the note box says the customer sees it. (Before this shipped, the live ledger
+  held two notes, both harmless.) The QR card was dropped (see Decided against).
+- **F. Counter-first admin screen** (PR #56): the search box comes first; a customer's card leads
+  with the balance, an amount with jug buttons (+1, +3, +5 add up) and package buttons (50, 100),
+  and large Filled/Bought buttons that save at once. Instead of a confirmation sheet, Undo is
+  offered for 10 seconds; it records a correction ("Undone at the counter") that the customer
+  sees. A fill larger than the balance is blocked before it's sent. Water type, email, history,
+  and data deletion fold under "Customer details". "Ask the ledger" moved to its own tab,
+  `/admin/assistant`. No database change.
+- **Smaller first load** (PR #57, from the Lighthouse "unused JavaScript" finding): every screen
+  except the menu and Home loads when first opened (admin screens prefetch once the admin signs
+  in), and Sentry loads after the page does, queueing earlier errors. First download 680 kB to
+  523 kB (198 to 153 kB gzipped). A deploy that replaces a file an open page still needs triggers
+  one reload instead of a crash. Most of what's left is React (about 210 kB) and the Supabase
+  client (about 210 kB, including storage and realtime code it can't drop).
+- **O. Security housekeeping** (PR #61): production dependencies have no known vulnerabilities
+  (`@capacitor/cli`, a build tool, moved to dev dependencies; non-breaking fixes applied). The
+  dev-only findings left are in build tooling that never ships: the PWA plugin's `glob`/`minimatch`
+  (fixed only by downgrading the plugin) and the Capacitor CLI's iOS helper (no iOS project).
+  `menu_changes.changed_by` is indexed; the advisor's "unused" actor index stays, documented. The
+  advisor's remaining warnings are the accepted ones.
+- **P. Accessibility behind sign-in** (PR #61): axe-core checks the counter, a customer's details,
+  the history sheet, the assistant, the menu editor, Home, `/history`, and the sign-in screens in
+  CI (`Accessibility.test.jsx`), and a real-browser pass covered the same 9 screens at phone and
+  desktop width, light and dark, color contrast included. Fixed: every screen now has a `<main>`
+  landmark, each admin page has an h1, `/history`'s day headings no longer skip a level, and the
+  phone header's account button is announced with the initials it shows.
+- **M. Backups and a tested restore** (PRs #59, #60): the free plan has no backups, so a nightly
+  GitHub Action dumps the app's tables as `backup_reader`, a login that can read but never write
+  (tested in `backup_role.test.sql`), encrypts the dump with the owners' age key, and keeps it 90
+  days as a private artifact. Restores need only a browser: three pastes into a new project's SQL
+  editor. Rehearsed 2026-11-27 into a scratch project; every customer, balance, ledger entry, and
+  price matched live. Logins aren't backed up (Supabase keeps them out of reach); customers
+  re-link by email on their next sign-in. Steps and the rehearsal log: `docs/BACKUP_RESTORE.md`.
+- **Lighthouse fixes** (PR #58): the Nunito font is served from the site instead of Google Fonts
+  (no render-blocking third-party stylesheet, and no visitor IP sent to Google, so the privacy
+  policy's Google row now covers only Google sign-in); the service worker registers with a
+  deferred script; the browser opens the Supabase connection while the app loads; the logo comes
+  as 240px/480px WebP (13 kB or 27 kB instead of 38 kB); hashed assets are cached for a year; the
+  app icon is declared maskable for Android. README screenshots retaken with made-up customers.
+  Left as is: the "touch targets" flag (menu rows scrolling under the sticky tab bar) and the
+  preview-only findings (noindex, Netlify's toolbar script, source maps not served).
 - **K. Showcase README** (PR #43): product-first README; developer detail in `docs/DEVELOPMENT.md`.
 
 ### Earlier phases
@@ -143,5 +192,6 @@ Built in PRs #18-#20; applies to any new or reworked screen.
 - **Desktop:** >= 1024px. Top bar with the logo and tabs; content up to ~1200px (admin ~1400px).
 - **Admin:** customer list and the selected customer side by side on desktop and tablet landscape,
   stacked otherwise; search over name, email, and customer number.
+- Who uses what: staff run the admin side on a laptop; customers are almost always on phones.
 - Same data and features at every size; only the arrangement changes. Everything is left-aligned.
 - The Android app locks portrait on phones only; the installed web app doesn't lock.

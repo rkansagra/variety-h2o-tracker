@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, vi } from "vitest";
 import { render, waitFor, act } from "@testing-library/react";
 import { useEffect } from "react";
 import { Capacitor } from "@capacitor/core";
+import { App as CapacitorApp } from "@capacitor/app";
 import { BiometricAuth, BiometryType } from "@aparajita/capacitor-biometric-auth";
 import { sharedMock, resetSupabaseMock } from "./test/supabaseMock.js";
 
@@ -68,6 +69,7 @@ beforeEach(() => {
     code: "biometryNotAvailable",
   });
   vi.mocked(BiometricAuth.authenticate).mockReset();
+  vi.mocked(CapacitorApp.addListener).mockImplementation(async () => ({ remove: vi.fn() }));
 });
 
 describe("biometric availability", () => {
@@ -208,5 +210,56 @@ describe("unlockWithBiometrics / disableBiometricLock", () => {
 
     expect(getCtx().biometricLockEnabled).toBe(false);
     expect(getCtx().isBiometricLocked).toBe(false);
+  });
+});
+
+describe("re-locking when the app comes back", () => {
+  // Captures the provider's appStateChange listener, so a test can play Capacitor's lifecycle
+  // events: isActive false when Android stops the app (fully hidden), true on every resume.
+  function captureAppState() {
+    const listeners = [];
+    vi.mocked(CapacitorApp.addListener).mockImplementation(async (event, callback) => {
+      if (event === "appStateChange") listeners.push(callback);
+      return { remove: vi.fn() };
+    });
+    return {
+      ready: () => waitFor(() => expect(listeners.length).toBeGreaterThan(0)),
+      fire: (isActive) => act(() => { listeners.forEach((callback) => callback({ isActive })); }),
+    };
+  }
+
+  async function signInLockedThenUnlock(authUserId, email) {
+    vi.mocked(Capacitor.getPlatform).mockReturnValue("android");
+    localStorage.setItem(`vh2o-biometric-lock:${authUserId}`, "1");
+    vi.mocked(BiometricAuth.authenticate).mockResolvedValue(undefined);
+    const getCtx = await signInAsLinkedUser(authUserId, email);
+    await act(async () => {
+      await getCtx().unlockWithBiometrics();
+    });
+    expect(getCtx().isBiometricLocked).toBe(false);
+    return getCtx;
+  }
+
+  it("stays unlocked when the fingerprint prompt closes", async () => {
+    // Android's prompt is its own see-through screen: closing it resumes the app (isActive true)
+    // without the app ever having been hidden. Re-locking then made every unlock undo itself.
+    const appState = captureAppState();
+    const getCtx = await signInLockedThenUnlock("auth-8", "jane8@example.com");
+    await appState.ready();
+
+    appState.fire(true);
+
+    expect(getCtx().isBiometricLocked).toBe(false);
+  });
+
+  it("locks again after the app has been in the background", async () => {
+    const appState = captureAppState();
+    const getCtx = await signInLockedThenUnlock("auth-9", "jane9@example.com");
+    await appState.ready();
+
+    appState.fire(false);
+    appState.fire(true);
+
+    expect(getCtx().isBiometricLocked).toBe(true);
   });
 });

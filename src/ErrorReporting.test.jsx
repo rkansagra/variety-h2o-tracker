@@ -1,11 +1,18 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 
-const sentry = vi.hoisted(() => ({ init: vi.fn(), setTag: vi.fn() }));
-vi.mock("@sentry/react", async (importOriginal) => ({ ...(await importOriginal()), init: sentry.init, setTag: sentry.setTag }));
+const sentry = vi.hoisted(() => ({ init: vi.fn(), setTag: vi.fn(), captureException: vi.fn() }));
+vi.mock("@sentry/react", async (importOriginal) => ({
+  ...(await importOriginal()), init: sentry.init, setTag: sentry.setTag, captureException: sentry.captureException,
+}));
 
-const { scrubString, scrubEvent, scrubBreadcrumb, environmentFor, initErrorReporting, ErrorBoundary } = await import("./lib/errorReporting.js");
+const {
+  scrubString, scrubEvent, scrubBreadcrumb, environmentFor, initErrorReporting, reportError,
+  resetErrorReporting, whenErrorReportingReady,
+} = await import("./lib/errorReporting.js");
+const ErrorBoundary = (await import("./components/ErrorBoundary.jsx")).default;
 const CrashScreen = (await import("./components/CrashScreen.jsx")).default;
+const DSN = "https://key@o1.ingest.sentry.io/1";
 
 describe("error report scrubbing", () => {
   it("removes email addresses and URL query strings", () => {
@@ -46,30 +53,83 @@ describe("error report scrubbing", () => {
 });
 
 describe("turning error reporting on", () => {
-  beforeEach(() => sentry.init.mockClear());
+  // The first import of the real Sentry module takes seconds when every test file runs at once,
+  // which pushed the first test past its 5 s limit. Load it once up front, with room to spare.
+  beforeAll(async () => {
+    await import("./lib/sentry.js");
+  }, 30000);
 
-  it("stays off without a DSN or outside production builds", () => {
-    expect(initErrorReporting({ dsn: "", enabled: true })).toBe(false);
-    expect(initErrorReporting({ dsn: "https://key@o1.ingest.sentry.io/1", enabled: false })).toBe(false);
-    expect(sentry.init).not.toHaveBeenCalled();
+  beforeEach(() => {
+    resetErrorReporting();
+    Object.values(sentry).forEach((fn) => fn.mockClear());
+  });
+  afterEach(() => resetErrorReporting());
+
+  it("stays off without a DSN or outside production builds, and never loads Sentry", () => {
+    const loadSentry = vi.fn();
+    const schedule = vi.fn((load) => load());
+    expect(initErrorReporting({ dsn: "", enabled: true, schedule, loadSentry })).toBe(false);
+    expect(initErrorReporting({ dsn: DSN, enabled: false, schedule, loadSentry })).toBe(false);
+    expect(schedule).not.toHaveBeenCalled();
+    expect(loadSentry).not.toHaveBeenCalled();
+    reportError(new Error("ignored"));
+    expect(sentry.captureException).not.toHaveBeenCalled();
   });
 
-  it("starts with no personal data, no tracing, and the scrubbers", () => {
-    expect(initErrorReporting({ dsn: "https://key@o1.ingest.sentry.io/1", enabled: true, platform: "android", release: "abc123" })).toBe(true);
+  it("starts with no personal data, no tracing, and the scrubbers", async () => {
+    expect(initErrorReporting({ dsn: DSN, enabled: true, platform: "android", release: "abc123", schedule: (load) => load() })).toBe(true);
+    expect(await whenErrorReportingReady()).toBe(true);
     expect(sentry.init).toHaveBeenCalledWith(expect.objectContaining({
       sendDefaultPii: false, tracesSampleRate: 0, environment: "android", release: "abc123",
       beforeSend: scrubEvent, beforeBreadcrumb: scrubBreadcrumb,
     }));
   });
+
+  // Sentry loads after the page does, so it doesn't slow the first screen.
+  it("loads Sentry only when scheduled, and sends errors caught before then", async () => {
+    let runLoad;
+    const loadSentry = vi.fn(() => import("@sentry/react"));
+    initErrorReporting({ dsn: DSN, enabled: true, schedule: (load) => { runLoad = load; }, loadSentry });
+    expect(loadSentry).not.toHaveBeenCalled();
+
+    const early = new Error("early");
+    reportError(early, { contexts: { react: { componentStack: "at App" } } });
+    window.dispatchEvent(Object.assign(new Event("error"), { error: new Error("uncaught") }));
+    expect(sentry.captureException).not.toHaveBeenCalled();
+
+    runLoad();
+    expect(await whenErrorReportingReady()).toBe(true);
+    expect(sentry.captureException).toHaveBeenCalledWith(early, { contexts: { react: { componentStack: "at App" } } });
+    expect(sentry.captureException).toHaveBeenCalledWith(expect.objectContaining({ message: "uncaught" }), undefined);
+
+    reportError(new Error("later"));
+    expect(sentry.captureException).toHaveBeenLastCalledWith(expect.objectContaining({ message: "later" }), undefined);
+  });
+
+  it("keeps the app running if Sentry can't load", async () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    initErrorReporting({ dsn: DSN, enabled: true, schedule: (load) => load(), loadSentry: () => Promise.reject(new Error("offline")) });
+    expect(await whenErrorReportingReady()).toBe(false);
+    console.warn.mockRestore();
+  });
 });
 
 describe("crash screen", () => {
-  it("replaces a crashed app with a way to reload", () => {
+  it("replaces a crashed app with a way to reload, and reports the crash", async () => {
+    resetErrorReporting();
+    sentry.captureException.mockClear();
+    initErrorReporting({ dsn: DSN, enabled: true, schedule: (load) => load() });
+    await whenErrorReportingReady();
     const Broken = () => { throw new Error("boom"); };
     vi.spyOn(console, "error").mockImplementation(() => {});
     render(<ErrorBoundary fallback={<CrashScreen />}><Broken /></ErrorBoundary>);
     expect(screen.getByText("Something went wrong")).toBeInTheDocument();
     expect(document.getElementById("vh2o-crash-reload-btn")).toBeInTheDocument();
+    expect(sentry.captureException).toHaveBeenCalledWith(
+      expect.objectContaining({ message: "boom" }),
+      expect.objectContaining({ contexts: { react: expect.objectContaining({ componentStack: expect.any(String) }) } }),
+    );
     console.error.mockRestore();
+    resetErrorReporting();
   });
 });

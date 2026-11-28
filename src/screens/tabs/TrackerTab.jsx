@@ -1,18 +1,11 @@
 import { useNavigate } from "react-router-dom";
-import { Minus, Plus } from "lucide-react";
 import { useUser } from "../../userContext";
-import { ICON_SIZE } from "../../lib/ui";
-import { WATER_TYPE_LABELS, ledgerLabel } from "../../lib/customers";
+import { WATER_TYPE_LABELS } from "../../lib/customers";
 import { styles } from "../../styles";
+import LedgerDayList from "../../components/LedgerDayList";
 
-// "Filled 10 gallons", "Bought 100 gallons", "Correction +50 gallons".
-function activityTitle(notif) {
-  const size = Math.abs(notif.amount);
-  const sign = notif.kind === "correction" ? (notif.amount > 0 ? "+" : "−") : "";
-  return { label: ledgerLabel(notif.kind, notif.amount), amount: `${sign}${size} gallon${size === 1 ? "" : "s"}` };
-}
-
-// Home (`/`): a signed-in customer's balance and recent activity, or a sign-in prompt for someone
+// Home (`/`): a signed-in customer's balance and recent activity (grouped by day, with a link to
+// the full history at /history), or a sign-in prompt for someone
 // who tapped Home while signed out. HomeRoute in MainApp sends the admin to Customers.
 export default function TrackerTab() {
   const { currentUser, notifications, isLoading, historyUnavailable } = useUser();
@@ -78,40 +71,13 @@ export default function TrackerTab() {
             <h2 id="vh2o-tracker-history-title" style={styles.sectionTitle}>Recent activity</h2>
             <div id="vh2o-tracker-history" className="vh2o-home-history">
             {history.length > 0 ? (
-              <div style={styles.listCard}>
-                {history.map((notif, i) => {
-                  const { label, amount } = activityTitle(notif);
-                  const credit = notif.type === "credit";
-                  return (
-                    <div id={`vh2o-tracker-notification-card-${notif.id}`} key={notif.id}
-                      style={{ ...styles.listRow, ...(i > 0 ? styles.listDivider : {}) }}>
-                      <div id={`vh2o-tracker-notification-icon-${notif.id}`} aria-hidden="true" style={{
-                        ...styles.notificationIcon,
-                        background: credit ? "var(--vh2o-success-tint)" : "var(--vh2o-danger-tint)",
-                        color: credit ? "var(--vh2o-success)" : "var(--vh2o-danger)",
-                      }}>
-                        {credit ? <Plus size={ICON_SIZE.inline + 2} /> : <Minus size={ICON_SIZE.inline + 2} />}
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={styles.notificationTitle}>
-                          {label} <span id={`vh2o-tracker-notification-amount-${notif.id}`}>{amount}</span>
-                        </div>
-                        <div id={`vh2o-tracker-notification-time-${notif.id}`} style={styles.notificationTime}>
-                          {notif.displayTime}
-                        </div>
-                        {notif.kind === "correction" && notif.note && (
-                          <div id={`vh2o-tracker-notification-note-${notif.id}`} style={{ ...styles.notificationDetails, fontStyle: "italic" }}>
-                            {notif.note}
-                          </div>
-                        )}
-                      </div>
-                      <span style={{ fontSize: 13, fontWeight: 700, color: "var(--vh2o-text-muted)", whiteSpace: "nowrap" }}>
-                        {notif.newBalance} left
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
+              <>
+                <LedgerDayList entries={history} idPrefix="vh2o-tracker-notification" />
+                <button id="vh2o-tracker-history-see-all" type="button" onClick={() => navigate("/history")}
+                  style={{ ...styles.linkBtn, alignSelf: "flex-start", minHeight: 44 }}>
+                  See all activity
+                </button>
+              </>
             ) : historyUnavailable ? (
               <p id="vh2o-tracker-history-unavailable" style={{ color: "var(--vh2o-text-subtle)" }}>
                 Your recent history couldn&apos;t be loaded right now. Your balance above is current.

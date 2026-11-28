@@ -34,7 +34,7 @@ export const styles = {
     background: "var(--vh2o-bg)",
     display: "flex",
     justifyContent: "center",
-    fontFamily: "'Nunito', system-ui, sans-serif",
+    fontFamily: "'Nunito Variable', system-ui, sans-serif",
   },
   phone: {
     background: "var(--vh2o-bg)",

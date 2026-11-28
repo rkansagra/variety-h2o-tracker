@@ -136,7 +136,7 @@ export function Login() {
 
   return (
     <div id="vh2o-login-root" className="vh2o-root vh2o-auth" style={styles.root}>
-      <div id="vh2o-login-phone" className="vh2o-phone" style={styles.phone}>
+      <main id="vh2o-login-phone" className="vh2o-phone" style={styles.phone}>
         <div id="vh2o-login-content" style={{ padding: "48px 24px 32px" }}>
           <BrandLogo id="vh2o-login-store-name" className="vh2o-auth-logo" />
 
@@ -294,7 +294,7 @@ export function Login() {
           )}
           <PrivacyPolicyLink id="vh2o-login-privacy-link" />
         </div>
-      </div>
+      </main>
     </div>
   );
 }

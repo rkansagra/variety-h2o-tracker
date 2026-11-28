@@ -36,8 +36,9 @@
 - Routing uses `react-router-dom`. `App.jsx` routes the sign-in screens (`/login`,
   `/forgot-password`, `/no-account`) and hands everything else (`/*`) to `screens/MainApp.jsx`,
   whose own routes are the sections: `/` (a customer's Home; signed-out visitors go to `/menu`,
-  the admin to `/admin`), `/menu`, `/menu/:categoryId`, `/location`, `/settings`, `/admin`, and
-  `/admin/customers/:customerId` (admin only). Selections that should survive a reload or the back
+  the admin to `/admin`), `/history` (a customer's full ledger), `/menu`, `/menu/:categoryId`,
+  `/location`, `/settings`, and (admin only) `/admin` (the counter screen),
+  `/admin/customers/:customerId`, `/admin/assistant`, and `/admin/menu`. Selections that should survive a reload or the back
   button go in the URL. State that should survive changing sections but stay out of the URL (the
   admin's search text, which can hold a customer's name) lives in `MainApp`.
 

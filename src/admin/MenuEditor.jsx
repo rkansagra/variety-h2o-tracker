@@ -72,7 +72,7 @@ function StoreForm({ store, onSave }) {
 
   return (
     <form id="vh2o-admin-store-form" onSubmit={save} style={card}>
-      <div style={styles.sectionTitle}>Store details</div>
+      <h2 style={styles.sectionTitle}>Store details</h2>
       {field("address1", "Street address", { required: true })}
       {field("address2", "City, state, ZIP", { required: true })}
       {field("phone", "Phone", { required: true, inputMode: "tel" })}
@@ -306,10 +306,12 @@ export default function MenuEditor() {
 
   return (
     <div id="vh2o-admin-menu" style={{ display: "flex", flexDirection: "column", gap: 12, marginTop: 12 }}>
+      {/* The page's title for screen readers; sighted users see it on the section switcher. */}
+      <h1 className="vh2o-visually-hidden">Edit menu &amp; hours</h1>
       <StoreForm key={JSON.stringify(store)} store={store} onSave={afterSave(saveStoreInfo)} />
 
       <div style={card}>
-        <div style={styles.sectionTitle}>Menu</div>
+        <h2 style={styles.sectionTitle}>Menu</h2>
         <label htmlFor="vh2o-admin-menu-category-select" style={styles.fieldLabel}>Category</label>
         <select id="vh2o-admin-menu-category-select" value={category.id} onChange={(e) => setCategoryId(e.target.value)} style={smallInput}>
           {categories.map((c) => <option key={c.id} value={c.id}>{c.name} ({c.items.length})</option>)}
@@ -329,7 +331,7 @@ export default function MenuEditor() {
       </div>
 
       <div id="vh2o-admin-menu-history" style={card}>
-        <div style={styles.sectionTitle}>Recent changes</div>
+        <h2 style={styles.sectionTitle}>Recent changes</h2>
         {changes === null ? (
           <p className="vh2o-admin-muted" style={{ margin: 0 }}>Loading…</p>
         ) : changes.length === 0 ? (

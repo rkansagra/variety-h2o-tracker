@@ -43,7 +43,7 @@ export function NoAccount() {
 
   return (
     <div id="vh2o-no-account-root" className="vh2o-root vh2o-auth" style={styles.root}>
-      <div id="vh2o-no-account-phone" className="vh2o-phone" style={styles.phone}>
+      <main id="vh2o-no-account-phone" className="vh2o-phone" style={styles.phone}>
         <div id="vh2o-no-account-content" style={{ padding: "48px 24px 32px" }}>
           <BrandLogo className="vh2o-auth-logo" />
           <h1 id="vh2o-no-account-title" style={styles.pageTitle}>Almost there</h1>
@@ -88,7 +88,7 @@ export function NoAccount() {
           </p>
           <PrivacyPolicyLink id="vh2o-no-account-privacy-link" />
         </div>
-      </div>
+      </main>
     </div>
   );
 }

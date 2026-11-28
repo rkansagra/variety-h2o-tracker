@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import { createSupabaseMock } from "./test/supabaseMock.js";
 import { fakeAdminServer } from "./test/fakeAdminServer.js";
+import { sectionLoaded } from "./test/lazy.js";
 
 vi.mock("./lib/supabaseClient", () => {
   const { client } = createSupabaseMock();
@@ -62,21 +63,27 @@ function renderApp({ currentUser = ADMIN, ...overrides } = {}) {
 
 const byId = (id) => document.getElementById(id);
 
+// The assistant has its own admin tab (ROADMAP item F), next to Customers and the menu editor.
 async function openAssistant(user) {
   await user.click(byId("vh2o-top-nav-tracker"));
-  await user.click(byId("vh2o-admin-assistant-toggle"));
+  await user.click(byId("vh2o-admin-subnav-assistant"));
+  await sectionLoaded("vh2o-admin-assistant");
 }
 
 describe("Ask the ledger (admin assistant)", () => {
-  it("starts collapsed, then answers an example question and lists the lookups it used", async () => {
+  it("lives on its own tab, not the counter screen, and answers an example question with its lookups", async () => {
     const user = userEvent.setup();
     const context = renderApp();
     await user.click(byId("vh2o-top-nav-tracker"));
+    await sectionLoaded("vh2o-admin-user-search-input");
 
-    expect(byId("vh2o-admin-assistant-toggle")).toHaveAttribute("aria-expanded", "false");
-    expect(byId("vh2o-admin-assistant-body")).not.toBeInTheDocument();
+    expect(byId("vh2o-admin-assistant")).not.toBeInTheDocument();
+    expect(byId("vh2o-admin-user-search-input")).toBeInTheDocument();
 
-    await user.click(byId("vh2o-admin-assistant-toggle"));
+    await user.click(byId("vh2o-admin-subnav-assistant"));
+    await sectionLoaded("vh2o-admin-assistant");
+    expect(byId("vh2o-admin-subnav-assistant")).toHaveAttribute("aria-pressed", "true");
+    expect(byId("vh2o-admin-user-search-input")).not.toBeInTheDocument();
     await user.click(byId("vh2o-admin-assistant-example-0"));
 
     expect(context.askAssistant).toHaveBeenCalledWith("How much prepaid balance is outstanding?", []);
@@ -163,7 +170,7 @@ describe("Ask the ledger (admin assistant)", () => {
     await user.click(byId("vh2o-top-nav-menu"));
     await user.click(byId("vh2o-top-nav-tracker"));
 
-    // Reopens expanded because there's a conversation to show.
+    // The Customers tab returns to the admin page that was open: the assistant.
     expect(byId("vh2o-admin-assistant-answer-0")).toHaveTextContent("5,000 gallons");
     await user.click(byId("vh2o-admin-assistant-clear"));
     expect(byId("vh2o-admin-assistant-turns")).not.toBeInTheDocument();
