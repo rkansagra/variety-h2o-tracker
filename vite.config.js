@@ -34,13 +34,14 @@ export default defineConfig(({ command, mode }) => {
     build: { sourcemap: uploadSourceMaps ? 'hidden' : false },
     plugins: [react(), VitePWA({
       registerType: 'autoUpdate',
-      // Register the service worker with a deferred script, so it never holds up the first render.
-      injectRegister: 'script-defer',
-      // The Android app's files are already on the phone, so it needs no offline cache, and a cache
-      // there shows the previous version on the first launch after every update. Android 1.0
-      // registered one, so the app keeps shipping a service worker, but one that deletes its caches,
-      // unregisters itself, and reloads the page into the bundled version. (Removing the file instead
-      // would leave 1.0's cached copy in charge for good.)
+      // On the web, register the service worker with a deferred script, so it never holds up the
+      // first render. The Android app registers none: its files are already on the phone, and its
+      // web view can't fetch sw.js anyway ("An unknown error occurred when fetching the script"),
+      // so every launch of build 5 sent that error to Sentry (VARIETY-H2O-2). 1.0's registration
+      // failed the same way, which is why the update from 1.0 opened straight into 1.1.
+      injectRegister: android ? false : 'script-defer',
+      // Should any Android install still have a service worker, the one it would update to deletes
+      // its caches and unregisters itself.
       selfDestroying: android,
       // The service worker's own source maps would be written after the Sentry upload deletes the
       // app's, and then served; it's library code, so skip them.

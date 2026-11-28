@@ -75,18 +75,20 @@ unsecured database.
 ### Android 1.1 (2026-11-27 to 11-28)
 The Play app had bundled the 1.0 web app since October, and 1.0 no longer worked against the
 database: retiring claim codes (PR #41) dropped a column it asked for, so a password sign-in went
-through but loaded no data. 1.1 (versionCode 5) ships everything since: emailed-code sign-in, the
-visual refresh, error reporting, history by day, and the admin screens. Sent to Play review on
-2026-11-28.
+through but loaded no data. 1.1 ships everything since: emailed-code sign-in, the visual
+refresh, error reporting, history by day, and the admin screens. Sent to Play review on
+2026-11-28 as versionCode 5, replaced by 6 the same day (see the service worker below).
 - **N. Release checks** (PR #63): backups and phone-to-phone transfers are off
   (`allowBackup="false"` plus data extraction rules for Android 12+), so a sign-in session never
-  leaves the phone. 1.0 had registered a caching service worker, which would have shown 1.0 on the first
-  launch after the update, so the Android build ships one that deletes its cache and removes
-  itself. `npm run build:android` tags error reports with the local git commit (steps in
+  leaves the phone. `npm run build:android` tags error reports with the local git commit (steps in
   `docs/DEVELOPMENT.md`). Play's Data safety form now lists crash logs and diagnostics (collected
   for analytics, not shared) and the emailed-code sign-in; the reviewer account has a new password.
 - **Upgrade test on an emulator** (Google Play image, through internal testing): 1.0 from Play
   updated to 1.1, which opened as 1.1 and still signed in.
+- **No service worker in the Android app** (PR #69): the web view can't fetch `sw.js` ("An unknown
+  error occurred when fetching the script"), so build 5 sent that error to Sentry on every launch.
+  1.0's registration had failed the same way, so there was never an old cached copy to clear. The
+  Android build now registers none (versionCode 6); the website keeps its offline cache.
 - **Fingerprint unlock fixed** (PR #64): Android's prompt is its own see-through screen, and
   closing it counted as the app coming back, so every unlock locked again at once. The app now
   re-locks only after it has really been in the background. The lock screen's "Log out instead"
