@@ -1,5 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
 import { House, IceCreamCone, MapPin, MessageSquareText, Settings, Store, Users } from "lucide-react";
 import { useUser } from "../userContext";
 import { ICON_SIZE, buttonProps, useSizeClass } from "../lib/ui";
@@ -95,7 +96,7 @@ function AdminRoute({ adminView, sizeClass, page = "customers" }) {
 }
 
 // The signed-in (or browsing) app: logo banner or desktop top bar, the current section, and the
-// bottom tab bar. Each section is a route under this one.
+// tab bar. Each section is a route under this one.
 export function MainApp() {
   const { currentUser, isBiometricLocked } = useUser();
   const location = useLocation();
@@ -135,10 +136,40 @@ export function MainApp() {
   const sizeClass = useSizeClass();
   const isDesktop = sizeClass === "desktop";
   const items = navItems(isAdmin, adminPath);
+  // On the web, Netlify's free plan pins a "Powered by Netlify" badge (which can't be hidden) to
+  // the window's bottom-right corner, over the last tabs of a bottom tab bar. So the web puts the
+  // phone/tablet tabs at the top, under the logo, and leaves room below the content for the badge.
+  // The Android app serves its own bundled files, never gets the badge, and keeps its tabs at the
+  // bottom.
+  const isWeb = !Capacitor.isNativePlatform();
+  const tabsOnTop = isWeb && !isDesktop;
 
   if (currentUser && isBiometricLocked) {
     return <BiometricLockScreen />;
   }
+
+  // Phone and tablet tabs (desktop has them in its top bar). The IDs say "bottom-nav" wherever
+  // the bar sits, since they're test handles (TEST_IDS.md).
+  const tabBar = !isDesktop && (
+    <nav id="vh2o-bottom-nav" aria-label="Main" style={tabsOnTop ? styles.topTabs : styles.bottomNav}>
+      {items.map(({ key, to, match, icon, label }) => {
+        const TabIcon = icon;
+        const active = isActive(location.pathname, match);
+        return (
+          <div
+            key={key}
+            id={`vh2o-bottom-nav-${key}`}
+            style={{ ...styles.navItem, ...(active ? styles.navItemActive : {}) }}
+            {...buttonProps(() => navigate(to))}
+            aria-current={active ? "page" : undefined}
+          >
+            <TabIcon size={ICON_SIZE.md} color={active ? "var(--vh2o-accent)" : "var(--vh2o-text-subtle)"} aria-hidden="true" />
+            <span style={{ ...styles.navLabel, ...(active ? { color: "var(--vh2o-accent)" } : {}) }}>{label}</span>
+          </div>
+        );
+      })}
+    </nav>
+  );
 
   return (
     <div id="vh2o-app-root" className="vh2o-root" style={styles.root}>
@@ -185,25 +216,29 @@ export function MainApp() {
             </div>
           </header>
         ) : (
-          // Phone and tablet: a slim bar with the logo; the tabs are at the bottom.
-          <header id="vh2o-app-header" className="vh2o-appbar">
-            <BrandLogo id="vh2o-app-header-logo" className="vh2o-appbar-logo" />
-            {currentUser && (
-              // The spoken name starts with the initials the button shows, so voice control
-              // ("tap MD") and screen readers agree with what's on screen.
-              <button id="vh2o-app-header-account" type="button" className="vh2o-appbar-avatar"
-                aria-label={`${initialsFor(currentUser.name, currentUser.email)}, Settings`} onClick={() => navigate("/settings")}>
-                {initialsFor(currentUser.name, currentUser.email)}
-              </button>
-            )}
-          </header>
+          // Phone and tablet: a slim bar with the logo, with the tabs under it on the web (at the
+          // bottom in the Android app). The two stay stuck to the top together.
+          <div className="vh2o-appbar-stack">
+            <header id="vh2o-app-header" className="vh2o-appbar">
+              <BrandLogo id="vh2o-app-header-logo" className="vh2o-appbar-logo" />
+              {currentUser && (
+                // The spoken name starts with the initials the button shows, so voice control
+                // ("tap MD") and screen readers agree with what's on screen.
+                <button id="vh2o-app-header-account" type="button" className="vh2o-appbar-avatar"
+                  aria-label={`${initialsFor(currentUser.name, currentUser.email)}, Settings`} onClick={() => navigate("/settings")}>
+                  {initialsFor(currentUser.name, currentUser.email)}
+                </button>
+              )}
+            </header>
+            {tabsOnTop && tabBar}
+          </div>
         )}
 
         {/* Current section: the page's main landmark, so screen readers can jump straight to it. */}
         <main
           id="vh2o-app-content"
           className={`vh2o-content${onAdminPage ? " vh2o-content--wide" : ""}`}
-          style={styles.content}
+          style={isWeb ? { ...styles.content, ...styles.contentClearOfBadge } : styles.content}
         >
           <Suspense fallback={<SectionLoading />}>
           <Routes>
@@ -222,27 +257,8 @@ export function MainApp() {
           </Suspense>
         </main>
 
-        {/* Bottom nav bar (phone and tablet; desktop uses the top bar) */}
-        {!isDesktop && (
-        <nav id="vh2o-bottom-nav" aria-label="Main" style={styles.bottomNav}>
-          {items.map(({ key, to, match, icon, label }) => {
-            const TabIcon = icon;
-            const active = isActive(location.pathname, match);
-            return (
-              <div
-                key={key}
-                id={`vh2o-bottom-nav-${key}`}
-                style={{ ...styles.navItem, ...(active ? styles.navItemActive : {}) }}
-                {...buttonProps(() => navigate(to))}
-                aria-current={active ? "page" : undefined}
-              >
-                <TabIcon size={ICON_SIZE.md} color={active ? "var(--vh2o-accent)" : "var(--vh2o-text-subtle)"} aria-hidden="true" />
-                <span style={{ ...styles.navLabel, ...(active ? { color: "var(--vh2o-accent)" } : {}) }}>{label}</span>
-              </div>
-            );
-          })}
-        </nav>
-        )}
+        {/* Bottom tab bar: the Android app on a phone or tablet */}
+        {!tabsOnTop && tabBar}
       </div>
     </div>
   );

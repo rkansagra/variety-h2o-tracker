@@ -5,9 +5,10 @@
 create role anon nologin;
 create role authenticated nologin;
 
--- Supabase's default privileges: the API roles can use new public tables (RLS then decides
--- which rows) and execute new functions, unless schema.sql revokes it.
-alter default privileges in schema public grant select, insert, update, delete on tables to anon, authenticated;
+-- Supabase's default privileges: the API roles get ALL on new public tables (RLS then decides
+-- which rows; TRUNCATE ignores RLS, so schema.sql revokes it) and execute new functions, unless
+-- schema.sql revokes it.
+alter default privileges in schema public grant all on tables to anon, authenticated;
 alter default privileges in schema public grant execute on functions to anon, authenticated;
 
 create schema auth;

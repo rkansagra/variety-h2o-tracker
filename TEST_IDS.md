@@ -99,7 +99,10 @@ Staff sign-in (password; also shown for a password-reset session):
 - `vh2o-top-nav-account`
 - `vh2o-top-nav-login-btn` (signed out only)
 
-## Bottom nav (phone and tablet only)
+## Tab bar (phone and tablet only)
+
+The IDs keep the `bottom-nav` name wherever the bar sits: at the bottom in the Android app, at the
+top under the logo on the web (Netlify's badge covers the web's bottom-right corner).
 
 - `vh2o-bottom-nav`
 - `vh2o-bottom-nav-tracker` (Home for customers, Customers for the admin)

@@ -191,16 +191,30 @@ html[data-size="desktop"] .vh2o-auth .vh2o-phone {
   box-shadow: var(--vh2o-shadow-raised);
 }
 
-/* Phone and tablet top bar: the logo, and the signed-in person's initials (to Settings). */
-.vh2o-appbar {
+/* Phone and tablet: the logo bar, plus the tabs under it on the web, stuck to the top together. */
+.vh2o-appbar-stack {
+  --vh2o-appbar-height: 60px;
   position: sticky;
   top: 0;
   z-index: 5;
+}
+
+/* A short window (a phone held sideways; the same < 500px line as useSizeClass()): logo bar plus
+   tabs would keep about a third of the screen. Stick the stack a logo bar's height above the top
+   instead, so the logo scrolls away and only the tabs stay. */
+@media (max-height: 499px) {
+  .vh2o-appbar-stack {
+    top: calc(-1 * var(--vh2o-appbar-height));
+  }
+}
+
+/* Phone and tablet top bar: the logo, and the signed-in person's initials (to Settings). */
+.vh2o-appbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--vh2o-space-3);
-  min-height: 60px;
+  min-height: var(--vh2o-appbar-height);
   padding: 0 var(--vh2o-space-4);
   background: var(--vh2o-bar);
   border-bottom: 1px solid var(--vh2o-border);

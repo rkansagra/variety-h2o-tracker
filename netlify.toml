@@ -12,8 +12,12 @@
   # (Netlify dashboard "Trigger deploy" button, `netlify deploy --build --prod`, or a POST
   # to the Netlify API's /sites/{site_id}/builds endpoint) when ready to go live -- manual/
   # API/build-hook triggers are never affected by this `ignore` check regardless of context.
-  # To go back to auto-deploy-on-push, delete this line.
-  ignore = '[ "$CONTEXT" = "production" ] && exit 0 || exit 1'
+  # It also skips Deploy Previews for Dependabot's PRs (`$HEAD` is the PR's branch, always
+  # dependabot/...): CI already lints, tests, and builds them, and a preview per update PR
+  # would spend credits on changes no one needs to click through. To preview one, check out
+  # its branch and run `npm run build && npm run preview`.
+  # To go back to auto-deploy-on-push, delete the first `if`.
+  ignore = 'if [ "$CONTEXT" = "production" ]; then exit 0; fi; case "$HEAD" in dependabot/*) exit 0 ;; esac; exit 1'
 
 [build.environment]
   # vite@7.3.2 requires Node ^20.19.0 || >=22.12.0; pin explicitly rather than rely on

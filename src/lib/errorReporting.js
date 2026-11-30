@@ -115,7 +115,25 @@ export function initErrorReporting({
           dsn,
           release,
           environment: environmentFor(window.location.hostname, platform),
+          // Sentry 10 reads sendDefaultPii; Sentry 11 dropped it for dataCollection, which collects
+          // user info (so the visitor's IP), cookies, headers, and bodies when left unset. Each
+          // version ignores the other's option, so both stay until Sentry 10 is gone; then delete
+          // sendDefaultPii.
           sendDefaultPii: false,
+          dataCollection: {
+            userInfo: false,
+            cookies: false,
+            httpHeaders: { request: false, response: false },
+            httpBodies: [],
+            urlQueryParams: false,
+            genAI: { inputs: false, outputs: false },
+            databaseQueryData: false,
+            queues: false,
+            graphQL: { document: false, variables: false },
+          },
+          // Sentry 11 records console output through its Console integration, not breadcrumbs;
+          // leave it out. (scrubBreadcrumb still drops console breadcrumbs, for Sentry 10.)
+          integrations: (defaults) => defaults.filter((integration) => integration.name !== "Console"),
           // Errors only: no performance tracing or session replay (privacy, and the free tier's
           // limits).
           tracesSampleRate: 0,

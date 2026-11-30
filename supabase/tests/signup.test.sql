@@ -189,6 +189,18 @@ begin
   if linked_to is not null then raise exception 'FAIL deleted login still linked'; end if;
 end $$;
 
+-- ---------- Emails are unique ignoring case, for any write ----------
+-- Sign-in matches emails ignoring case and expects one record, so even a direct write (an
+-- import, the dashboard) can't add one that differs only in case.
+do $$
+begin
+  insert into public.profiles (email, role, name, legacy_id, gallons)
+  values ('DANA.SIGNUP@example.com', 'user', 'Case Twin', 990410, 0);
+  raise exception 'FAIL an email differing only in case was accepted';
+exception when unique_violation then
+  null;
+end $$;
+
 select 'signup tests passed' as result;
 
 rollback;

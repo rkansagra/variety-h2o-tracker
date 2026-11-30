@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           sparse-checkout: .github/backup-recipient.txt
           sparse-checkout-cone-mode: false
@@ -122,7 +122,7 @@ jobs:
           rm -rf "$WORK"
           echo "STAMP=$STAMP" >> "$GITHUB_ENV"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: vh2o-backup-${{ env.STAMP }}
           path: vh2o-backup-${{ env.STAMP }}.tar.gz.age

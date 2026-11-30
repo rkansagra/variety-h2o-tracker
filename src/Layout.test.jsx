@@ -9,6 +9,7 @@ vi.mock("./lib/supabaseClient", () => {
   return { supabase: client };
 });
 
+const { Capacitor } = await import("@capacitor/core");
 const { sizeClassFor, useSizeClass } = await import("./lib/ui.js");
 const { MainApp } = await import("./screens/MainApp.jsx");
 const { UserContext } = await import("./userContext.js");
@@ -82,6 +83,30 @@ describe("Customer screens by size class", () => {
       </MemoryRouter>
     );
   }
+
+  // Netlify's free plan pins a badge to the web's bottom-right corner, so the web's tabs go at the
+  // top; the Android app (no badge) keeps them at the bottom.
+  it("phone tabs: under the logo, above the content, on the web", () => {
+    setWindow(390, 844);
+    renderApp({ path: "/menu" });
+    const header = document.getElementById("vh2o-app-header");
+    const tabs = document.getElementById("vh2o-bottom-nav");
+    expect(header.nextElementSibling).toBe(tabs);
+    expect(document.getElementById("vh2o-app-content").compareDocumentPosition(tabs) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+  });
+
+  it("phone tabs: at the bottom in the Android app", () => {
+    vi.mocked(Capacitor.isNativePlatform).mockReturnValue(true);
+    try {
+      setWindow(390, 844);
+      renderApp({ path: "/menu" });
+      const tabs = document.getElementById("vh2o-bottom-nav");
+      expect(document.getElementById("vh2o-app-header").nextElementSibling).toBeNull();
+      expect(document.getElementById("vh2o-app-content").nextElementSibling).toBe(tabs);
+    } finally {
+      vi.mocked(Capacitor.isNativePlatform).mockReturnValue(false);
+    }
+  });
 
   it("desktop menu: a category list beside the first category's items, switchable", async () => {
     setWindow(1440, 900);

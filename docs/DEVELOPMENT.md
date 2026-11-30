@@ -157,6 +157,10 @@ There's no browser E2E suite yet; `TEST_IDS.md` lists the stable DOM IDs for one
 - New code goes in the module for its role (`screens/`, `admin/`, `components/`, `lib/`), not
   back into `App.jsx`.
 - Database security changes get a `.test.sql` test, not just a review.
+- Claude Code's Supabase MCP server (`.mcp.json`) is connected to the live project with
+  `read_only=true`, so a coding session can read data and schema but never write. Apply a
+  migration yourself in the Supabase dashboard's SQL editor (then mirror it in `schema.sql`), or
+  remove `&read_only=true` for that one session and put it back after.
 - `main` is protected: changes go through pull requests, which get a Netlify Deploy Preview.
   Production is deployed manually.
 

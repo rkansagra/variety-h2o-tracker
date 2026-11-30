@@ -27,6 +27,11 @@ create table if not exists public.profiles (
 );
 
 alter table public.profiles alter column email drop not null;
+-- `email text unique` above is case-sensitive, but sign-in matches emails ignoring case
+-- (link_my_profile()), with a subquery that expects one row: "Dana@x.com" and "dana@x.com" side
+-- by side would make Dana's sign-in fail. The admin functions already refuse that; this makes
+-- it impossible for any write, imported data included.
+create unique index if not exists profiles_email_lower_key on public.profiles (lower(email));
 alter table public.profiles add column if not exists water_type text;
 alter table public.profiles add column if not exists last_transaction_at timestamptz;
 -- Set by admin_anonymize_customer(); starts the 3-year clock for purging the row and its
@@ -389,7 +394,14 @@ revoke execute on function public.admin_adjust_gallons(uuid, integer, text) from
 -- admin_anonymize_customer(), which run as the table owner and aren't limited by these grants.
 -- Revoking the table-wide privilege also clears column grants, so this re-runs cleanly, and a
 -- new column stays unwritable until it's added here.
-revoke insert, update on public.profiles from authenticated;
+-- DELETE and TRUNCATE go too (Supabase grants ALL by default): no policy allows a delete, but
+-- that left one permissive policy added by mistake away from customers deleting profiles, and
+-- with them their ledger (on delete cascade). TRUNCATE ignores RLS entirely.
+revoke insert, update, delete, truncate, references, trigger on public.profiles from authenticated;
+-- The ledger is written only by the SECURITY DEFINER functions (admin_adjust_gallons(),
+-- admin_correct_transaction(), admin_anonymize_customer()), which run as the table owner. A
+-- signed-in user only reads it, and RLS decides which rows.
+revoke insert, update, delete, truncate, references, trigger on public.gallon_transactions from authenticated;
 -- Customers are added through admin_add_customer() and emails set through
 -- admin_set_customer_email(), so signed-in users get no INSERT at all. Admin water-type picker:
 -- RLS still refuses customers.

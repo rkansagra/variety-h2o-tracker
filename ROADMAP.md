@@ -58,16 +58,18 @@ stayed "active" for 60 days.
 
 ## Done
 
-**At a glance (2026-09-11 to 2026-11-28):**
+**At a glance (2026-09-11 to 2026-11-30):**
 - **Result:** a family business's paper index-card prepaid-water ledger replaced by a secured,
   tested web app at varietyh2o.com and an Android app on Google Play.
-- **Scale:** about 190 commits and 64 pull requests; about 400 real customer records migrated;
-  241 app tests and 7 database test suites, run in CI on every PR.
+- **Scale:** about 225 commits and 82 pull requests; about 400 real customer records migrated;
+  244 app tests and 8 database test suites, run in CI on every PR; dependency updates from
+  Dependabot.
 - **Stack:** React + Vite + Capacitor (Android), Supabase (Postgres, Auth, Row Level Security,
   Realtime, Edge Functions), Netlify, Resend, Sentry, GitHub Actions, the Claude API.
 - **How it was built:** with Claude Code working against live services through MCP servers
   (Supabase, Netlify, Sentry, WordPress.com) and browser automation. The owner kept every decision
-  involving real money, customer data, or production.
+  involving real money, customer data, or production; since PR #81, Claude's access to the live
+  database is read-only, so the owner applies every migration.
 
 The app started as a React + Vite + Capacitor scaffold (2026-04-08) with placeholder data and an
 unsecured database.
@@ -122,7 +124,10 @@ assistant); most of what changed above them dated from the starter template.
 - **J. Error reporting** (PRs #50, #52, #53): Sentry, errors only, with nothing that identifies a
   customer (no user, IP, cookies, or console output; emails and URL queries scrubbed). A crash shows
   a reload screen. Production builds upload source maps without serving them, and each release is
-  tied to its commit.
+  tied to its commit. Ready for Sentry 11 (PR #80), which replaced `sendDefaultPii` with
+  `dataCollection` and collects user info, cookies, headers, and bodies when it's unset: every
+  category is set off, and its Console integration is left out. Checked against the real SDK:
+  reports carry `infer_ip: "never"` (the old config sent `"auto"`, so Sentry would store IPs).
 - **H. History customers can read** (PR #56): Home's recent activity and a full `/history` page
   (loaded 50 at a time) are grouped by store-local day, and every entry shows its staff note, not
   only corrections; the note box says the customer sees it. (Before this shipped, the live ledger
@@ -146,6 +151,20 @@ assistant); most of what changed above them dated from the starter template.
   (fixed only by downgrading the plugin) and the Capacitor CLI's iOS helper (no iOS project).
   `menu_changes.changed_by` is indexed; the advisor's "unused" actor index stays, documented. The
   advisor's remaining warnings are the accepted ones.
+- **Dependency updates and a security policy** (PR #71): Dependabot opens grouped update PRs
+  monthly (npm minor and patch in one, GitHub Actions in one, majors one each; Capacitor majors
+  stay manual, since they need a native migration). Netlify builds no Deploy Preview for them;
+  CI still lints, tests, and builds each one. `SECURITY.md` says how to report a vulnerability
+  and asks testers to use their own copy of the database, and a PR template carries the
+  checklist from `AGENTS.md`.
+- **Security review: what the public key can reach** (PR #82): 36 attacks as a logged-out
+  visitor and a signed-in customer, against a local copy built from `schema.sql`, all blocked
+  (no data changed). Hardening: signed-in users can only read `profiles` (plus the water-type
+  column) and the ledger, so deletes, truncates, and ledger writes are refused outright instead
+  of relying on RLS having no policy for them; emails are unique ignoring case, so sign-in's
+  case-insensitive match can't find two records. `api_access.test.sql` keeps the attacks in CI,
+  and the test stub now grants ALL like real Supabase. Claude's Supabase MCP is read-only
+  (PR #81).
 - **P. Accessibility behind sign-in** (PR #61): axe-core checks the counter, a customer's details,
   the history sheet, the assistant, the menu editor, Home, `/history`, and the sign-in screens in
   CI (`Accessibility.test.jsx`), and a real-browser pass covered the same 9 screens at phone and
@@ -196,8 +215,14 @@ assistant); most of what changed above them dated from the starter template.
 Built in PRs #18-#20; applies to any new or reworked screen.
 - Decided by the window's size (`useSizeClass()` in `src/lib/ui.js`, mirrored on
   `<html data-size>`), never by user agent.
-- **Phone:** < 600px wide, or any window < ~500px tall. Edge-to-edge, bottom tab bar.
-- **Tablet:** 600-1023px. Bottom tab bar, 2-column grids where useful.
+- **Phone:** < 600px wide, or any window < ~500px tall. Edge-to-edge, tab bar (see below).
+- **Tablet:** 600-1023px. Tab bar (see below), 2-column grids where useful.
+- **Tab bar edge:** at the top, under the logo, on the web (site and installed PWA), because
+  Netlify's free plan pins a "Powered by Netlify" badge, which can't be hidden, to the bottom-right
+  corner; the web also leaves 96px under the content for it. The Android app (no badge) keeps the
+  bottom tab bar, so this needed no Play release. In a window under 500px tall (a phone held
+  sideways), the logo scrolls away and only the tabs stay stuck (PR #79), so the header keeps
+  63px of the screen instead of 123px.
 - **Desktop:** >= 1024px. Top bar with the logo and tabs; content up to ~1200px (admin ~1400px).
 - **Admin:** customer list and the selected customer side by side on desktop and tablet landscape,
   stacked otherwise; search over name, email, and customer number.

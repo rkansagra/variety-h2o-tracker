@@ -83,8 +83,10 @@ flowchart LR
 
 There's no application server. The browser talks to Supabase directly, so the rules that matter
 live in the database: row-level security, column-level grants, and a handful of `SECURITY
-DEFINER` functions that check who's calling. The only server-side code is one Edge Function for
-the assistant. Netlify serves the static build; the Android app wraps the same build with
+DEFINER` functions that check who's calling. A signed-in user can read their own rows but write
+no table directly, apart from one column; every other change goes through those functions.
+`api_access.test.sql` tries what anyone holding the public key could, as a logged-out visitor and
+as a customer. The only server-side code is one Edge Function for the assistant. Netlify serves the static build; the Android app wraps the same build with
 Capacitor.
 
 ## Design decisions
@@ -127,7 +129,9 @@ functions are read-only and admin-only.
 Production errors from the website and the Android app go to Sentry, minus anything that could
 say whose they were: no user, IP address, cookies, headers, or console output, and every
 remaining string is scrubbed of email addresses and URL query strings (Supabase filters live
-there). That scrubbing has its own tests. Each report names the commit it came from, so Sentry can
+there). That scrubbing has its own tests, and every one of Sentry's data-collection settings is
+set off explicitly: Sentry 11 turned several on by default, which the old settings would have
+let through. Each report names the commit it came from, so Sentry can
 point at the change that likely caused it. Production builds upload source maps for readable stack
 traces, then delete them, so the site never serves them. Development, tests, and preview builds
 send nothing. Sentry itself loads only after the page has finished loading; errors before then
@@ -136,7 +140,8 @@ are queued and sent once it's ready.
 ### Layout by window size, not device
 Phone, tablet, and desktop layouts come from the actual window size (`useSizeClass()`), not
 user-agent sniffing. A resized browser window or an iPad in split view gets the right layout.
-Desktop swaps the bottom tab bar for a top bar.
+On phones and tablets the tabs sit under the logo on the web (clear of the hosting badge in the
+bottom corner) and at the bottom in the Android app; desktop puts them in a top bar.
 
 ### A first load that's only what the page needs
 Every visit starts on the menu or a customer's Home, so only those ship with the app. Every other
@@ -154,11 +159,12 @@ logo comes in sizes that match where it's drawn.
 
 ## Testing
 
-- **241 unit and component tests** (Vitest + React Testing Library) against a hand-built fake of
+- **244 unit and component tests** (Vitest + React Testing Library) against a hand-built fake of
   the Supabase client, so they never touch real data. They include automated accessibility checks
   (axe-core) of the screens behind sign-in, which Lighthouse can't reach.
-- **7 SQL test suites** for what the client can't check: RLS, grants, and the security-sensitive
-  functions. Each seeds synthetic data and rolls back.
+- **8 SQL test suites** for what the client can't check: RLS, grants, and the security-sensitive
+  functions. Each seeds synthetic data and rolls back. One replays the attacks from a security
+  review (all blocked) so they stay blocked.
 - **Evals for the assistant:** 27 owner questions with known answers, 8 of them attempts to make
   it write, leak emails, or follow instructions planted in customer names and notes. The real
   model answers through the real tools against a synthetic store in an in-memory Postgres; the
@@ -168,6 +174,8 @@ logo comes in sizes that match where it's drawn.
   builds the database from `schema.sql` twice on plain Postgres, proving it re-runs, then runs
   every SQL suite.
 - **Every pull request gets a Netlify Deploy Preview.** Production deploys are manual.
+- **Dependabot** opens grouped dependency updates monthly, and security fixes as they come; each
+  runs through the same CI.
 - **Database migrations are checked against live data** inside a transaction that rolls back:
   rehearsed beforehand for larger changes, and verified right after applying for every change.
 
@@ -181,7 +189,8 @@ React 19, Vite, React Router · Supabase (Postgres, Auth, Realtime, Edge Functio
 Built in 2026 by Rasesh Kansagra for the family business, working with Claude Code as an AI pair
 programmer. Claude Code worked against the live services through MCP servers (Supabase, Netlify,
 Sentry) and browser automation, opening each change as a pull request. Every decision involving
-customer data, money, or production was the owner's call.
+customer data, money, or production was the owner's call, and Claude's access to the live
+database is read-only, so the owner applies every migration.
 [ROADMAP.md](ROADMAP.md) records each decision and why, including the ones that were tried and
 reversed, from replacing the paper cards to the architecture audit that shaped the current design.
 
@@ -196,3 +205,4 @@ npm run dev
 - [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): code map, data flow, tests, and conventions.
 - [SUPABASE_SETUP.md](SUPABASE_SETUP.md): database, auth, and email setup.
 - [ROADMAP.md](ROADMAP.md): what's next and what's been decided.
+- [SECURITY.md](SECURITY.md): how to report a vulnerability.

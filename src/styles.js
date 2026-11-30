@@ -49,6 +49,9 @@ export const styles = {
     flex: 1, overflowY: "auto",
     padding: "0 0 20px",
   },
+  // Web only: room under the content, so the last row can scroll out from under the "Powered by
+  // Netlify" badge in the window's bottom-right corner (see MainApp).
+  contentClearOfBadge: { paddingBottom: 96 },
   // A screen's padded column of sections.
   rewardsList: {
     padding: "20px 16px 0",
@@ -86,12 +89,19 @@ export const styles = {
   flavorGrid: { display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))", gap: 8 },
   flavorChip: { ...card, boxShadow: "none", borderRadius: 12, padding: "12px", fontSize: 15, fontWeight: 600, color: "var(--vh2o-text)" },
 
-  // ---------- Bottom tab bar (phone and tablet) ----------
+  // ---------- Tab bar (phone and tablet) ----------
+  // At the bottom in the Android app; at the top, under the logo, on the web (see MainApp).
   bottomNav: {
     position: "sticky", bottom: 0, zIndex: 5,
     display: "flex", background: "var(--vh2o-bar)",
     borderTop: "1px solid var(--vh2o-border)",
     padding: "6px 0 14px",
+  },
+  // Sticks with the logo bar via .vh2o-appbar-stack (src/index.css).
+  topTabs: {
+    display: "flex", background: "var(--vh2o-bar)",
+    borderBottom: "1px solid var(--vh2o-border)",
+    padding: "6px 0 8px",
   },
   navItem: {
     flex: 1, display: "flex", flexDirection: "column",

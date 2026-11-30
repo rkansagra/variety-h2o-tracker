@@ -85,6 +85,27 @@ describe("turning error reporting on", () => {
     }));
   });
 
+  // Sentry 11 dropped sendDefaultPii for `dataCollection`, and collects user info (so the visitor's
+  // IP), cookies, headers, and bodies when it's left unset. Every category has to be off here.
+  it("turns off every category of Sentry 11's data collection, and console capture", async () => {
+    initErrorReporting({ dsn: DSN, enabled: true, schedule: (load) => load() });
+    await whenErrorReportingReady();
+    const options = sentry.init.mock.calls[0][0];
+    expect(options.dataCollection).toEqual({
+      userInfo: false,
+      cookies: false,
+      httpHeaders: { request: false, response: false },
+      httpBodies: [],
+      urlQueryParams: false,
+      genAI: { inputs: false, outputs: false },
+      databaseQueryData: false,
+      queues: false,
+      graphQL: { document: false, variables: false },
+    });
+    const defaults = [{ name: "Console" }, { name: "Breadcrumbs" }, { name: "GlobalHandlers" }];
+    expect(options.integrations(defaults).map((i) => i.name)).toEqual(["Breadcrumbs", "GlobalHandlers"]);
+  });
+
   // Sentry loads after the page does, so it doesn't slow the first screen.
   it("loads Sentry only when scheduled, and sends errors caught before then", async () => {
     let runLoad;
