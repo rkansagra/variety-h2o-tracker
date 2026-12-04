@@ -29,15 +29,17 @@ stayed "active" for 60 days.
   **inactive** means no visit in 60 days, including never-visited (the admin screen uses the same
   rule). Lookups match number, name, or email; emails are never sent to the model.
 - Test accounts (`profiles.test_account`, the Play reviewer's login) are left out of every answer,
-  so made-up balances never read as real business.
+  so made-up balances never read as real business (PR #86; database-only, applied to the live
+  database 2026-12-03).
 - Out of scope: customer-facing chat, write actions, auto-sent messages. A possible follow-on:
   draft win-back messages for owners to review and send themselves.
 
 ### Q. Quarterly recap card
 A Spotify Wrapped-style card a customer can post: their last quarter in water, branded for the shop, so
 sharing it is free word-of-mouth: everyone gets one, on every platform, so every share can bring
-someone to the store. Merged in PR #87; `my_season_stats()` was applied to the live database on
-2026-12-03. The Android app gets it in build 7 (1.2); its native share was verified on the
+someone to the store. Merged in PR #87 (copy and docs in #88) and deployed to the website in
+December 2026, where it stays hidden until January; `my_season_stats()` was applied to the live
+database on 2026-12-03. The Android app gets it in build 7 (1.2); its native share was verified on the
 emulator (2026-12-03): the shared PNG matches the card, a receiving app opens it through the
 FileProvider, and cancelling the share sheet shows no error.
 - **Quarterly** (owners' call, 2026-12-03; first tried as December-only, like Spotify Wrapped):

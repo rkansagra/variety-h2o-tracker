@@ -247,8 +247,9 @@ describe("/recap: preview and share", () => {
     expect(card).toHaveAttribute("role", "img");
     expect(card.getAttribute("aria-label")).toContain("142 gallons filled");
 
+    // RecapCard draws in an effect, which can run just after the canvas appears: wait for it.
+    await waitFor(() => expect(drawnText.join(" | ")).toContain("142"));
     const drawn = drawnText.join(" | ");
-    expect(drawn).toContain("142");
     expect(drawn).toContain("varietyh2o.com");
     for (const secret of ["Alex", "Rivera", "alex@example.com", "1042", "342"]) {
       expect(drawn).not.toContain(secret);
