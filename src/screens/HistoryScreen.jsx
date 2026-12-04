@@ -5,6 +5,8 @@ import { useUser } from "../userContext";
 import { ICON_SIZE } from "../lib/ui";
 import { styles } from "../styles";
 import LedgerDayList from "../components/LedgerDayList";
+import { hasEnoughVisits } from "../lib/recap";
+import { recapAvailable, useRecapStats } from "../lib/useRecapStats";
 
 // `/history`: a signed-in customer's whole ledger, grouped by day with staff notes (ROADMAP item
 // H), loaded a page at a time. Home links here from its recent list. The admin reads a
@@ -17,6 +19,9 @@ export default function HistoryScreen() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const isCustomer = Boolean(currentUser && currentUser.role !== "admin");
+  // A second way to the quarterly recap (ROADMAP item Q), in recap months, once there's enough
+  // to show.
+  const recap = useRecapStats(isCustomer && recapAvailable());
 
   useEffect(() => {
     if (!isCustomer) return undefined;
@@ -65,6 +70,12 @@ export default function HistoryScreen() {
       <p style={styles.pageSubtitle}>
         Every fill and purchase on your account, with any note from staff. {currentUser.gallons.toLocaleString()} gallons left.
       </p>
+      {hasEnoughVisits(recap.stats) && (
+        <button id="vh2o-history-recap-link" type="button" onClick={() => navigate("/recap")}
+          style={{ ...styles.linkBtn, alignSelf: "flex-start", minHeight: 44 }}>
+          {recap.period.title}: see your recap card
+        </button>
+      )}
       {entries.length > 0 && <LedgerDayList entries={entries} idPrefix="vh2o-history-entry" headingLevel={2} />}
       {!loading && !error && entries.length === 0 && (
         <p id="vh2o-history-empty" style={{ color: "var(--vh2o-text-subtle)" }}>No activity on your account yet</p>

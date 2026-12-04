@@ -110,6 +110,38 @@ describe("Accessibility (axe) behind sign-in", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  describe("the quarterly recap (ROADMAP item Q)", () => {
+    const RECAP_STATS = {
+      gallonsFilled: 142, visits: 12, bottlesAvoided: 1075, favoriteWeekday: "Saturday",
+      firstVisit: "2026-10-03", lastVisit: "2026-12-02", customerSince: "2024-03-14",
+    };
+    const fetchMyRecapStats = () => vi.fn(async () => ({ ok: true, stats: RECAP_STATS }));
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ["Date"] });
+      vi.setSystemTime(new Date("2027-01-05T19:00:00Z"));
+      // jsdom has no canvas; the card is checked as an image with a text alternative.
+      vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+    });
+    afterEach(() => {
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+    });
+
+    it("Home's recap banner", async () => {
+      setWindow(390, 844);
+      renderApp("/", { currentUser: CUSTOMER, notifications: ENTRIES, fetchMyRecapStats: fetchMyRecapStats() });
+      await sectionLoaded("vh2o-tracker-recap-banner");
+      expect(await axeViolations()).toEqual([]);
+    });
+
+    it("/recap, ready to save", async () => {
+      setWindow(390, 844);
+      renderApp("/recap", { currentUser: CUSTOMER, fetchMyRecapStats: fetchMyRecapStats() });
+      await sectionLoaded("vh2o-recap-download-btn");
+      expect(await axeViolations()).toEqual([]);
+    });
+  });
+
   it("the admin counter, after a fill, with the Undo bar", async () => {
     const user = userEvent.setup();
     renderApp("/admin", { currentUser: ADMIN });

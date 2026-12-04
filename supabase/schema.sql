@@ -22,6 +22,10 @@ create table if not exists public.profiles (
   -- real transaction" stays meaningful for the app's client-side active/inactive computation.
   last_transaction_at timestamptz,
   anonymized_at timestamptz,
+  -- A login kept for testing (the Play reviewer's): a real profile with made-up gallons. The
+  -- assistant_* functions leave it out; the admin screens still show it. Set only in the SQL
+  -- editor (no signed-in user can write it, see the column grants below).
+  test_account boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
@@ -37,6 +41,7 @@ alter table public.profiles add column if not exists last_transaction_at timesta
 -- Set by admin_anonymize_customer(); starts the 3-year clock for purging the row and its
 -- transactions (see /delete-account/).
 alter table public.profiles add column if not exists anonymized_at timestamptz;
+alter table public.profiles add column if not exists test_account boolean not null default false;
 
 -- member_since is a date (ROADMAP item C); null means unknown, which the app hides. Earlier
 -- versions stored free text ("N/A" or a browser-formatted date): anything that isn't an ISO date
@@ -1023,7 +1028,8 @@ grant update (address_line1, address_line2, phone_display, phone_tel, hours, tag
 --   - SECURITY INVOKER (the default): queries run under the caller's RLS, not as the owner;
 --   - admin-only: assistant_require_admin() raises for anyone else.
 -- They never return email addresses (lookup can match on one), to keep what reaches the model
--- to what an answer needs.
+-- to what an answer needs. They leave out test accounts (profiles.test_account), whose made-up
+-- gallons and visits would otherwise show up as real business.
 --
 -- A "visit" is one customer on one store-local (Tucson, America/Phoenix) day with at least one
 -- purchase or fill that wasn't later corrected. Corrections and forfeits (kind) aren't visits.
@@ -1065,10 +1071,14 @@ begin
     (count(*) filter (where p.auth_user_id is not null))::integer,
     (count(*) filter (where p.last_transaction_at is null and p.anonymized_at is null))::integer,
     (count(*) filter (where p.anonymized_at is not null))::integer,
-    (select min((t.created_at at time zone 'America/Phoenix')::date) from public.gallon_transactions t),
-    (select max((t.created_at at time zone 'America/Phoenix')::date) from public.gallon_transactions t)
+    (select min((t.created_at at time zone 'America/Phoenix')::date)
+     from public.gallon_transactions t join public.profiles tp on tp.id = t.user_profile_id
+     where not tp.test_account),
+    (select max((t.created_at at time zone 'America/Phoenix')::date)
+     from public.gallon_transactions t join public.profiles tp on tp.id = t.user_profile_id
+     where not tp.test_account)
   from public.profiles p
-  where p.role = 'user';
+  where p.role = 'user' and not p.test_account;
 end;
 $$;
 
@@ -1105,6 +1115,7 @@ begin
     (count(*) over ())::integer
   from public.profiles p
   where p.role = 'user'
+    and not p.test_account
     and p.anonymized_at is null
     and (p.last_transaction_at is null or p.last_transaction_at < now() - make_interval(days => p_days))
   order by p.last_transaction_at nulls last, p.name
@@ -1136,7 +1147,9 @@ begin
   with entries as (
     select t.user_profile_id, (t.created_at at time zone 'America/Phoenix')::date as d, t.amount
     from public.gallon_transactions t
-    where t.kind in ('purchase', 'fill')
+    join public.profiles p on p.id = t.user_profile_id
+    where not p.test_account
+      and t.kind in ('purchase', 'fill')
       and not exists (select 1 from public.gallon_transactions c where c.corrects_transaction_id = t.id)
       and t.created_at >= (p_start::timestamp at time zone 'America/Phoenix')
       and t.created_at < ((p_end + 1)::timestamp at time zone 'America/Phoenix')
@@ -1185,6 +1198,7 @@ begin
   from public.gallon_transactions t
   join public.profiles p on p.id = t.user_profile_id
   where p.role = 'user'
+    and not p.test_account
     and p.anonymized_at is null
     and t.kind in ('purchase', 'fill')
     and not exists (select 1 from public.gallon_transactions c where c.corrects_transaction_id = t.id)
@@ -1233,6 +1247,7 @@ begin
     (p.last_transaction_at at time zone 'America/Phoenix')::date
   from public.profiles p
   where p.role = 'user'
+    and not p.test_account
     and p.anonymized_at is null
     and (
       p.legacy_id = as_number
@@ -1265,7 +1280,7 @@ begin
   end if;
   if not exists (
     select 1 from public.profiles p
-    where p.legacy_id = p_legacy_id and p.role = 'user' and p.anonymized_at is null
+    where p.legacy_id = p_legacy_id and p.role = 'user' and not p.test_account and p.anonymized_at is null
   ) then
     raise exception 'No customer with that number';
   end if;
@@ -1294,6 +1309,77 @@ grant execute on function public.assistant_visits_by_day(date, date) to authenti
 grant execute on function public.assistant_top_customers(date, date, integer) to authenticated;
 grant execute on function public.assistant_customer_lookup(text, integer) to authenticated;
 grant execute on function public.assistant_customer_history(integer, integer) to authenticated;
+
+-- ---------- Quarterly recap (ROADMAP item Q) ----------
+-- A signed-in customer's own totals for the shareable recap card, for any range of days up to a
+-- year (the app asks for the quarter just ended; the name predates that and stays, since renaming
+-- a live function needs a migration). Read-only (STABLE) and
+-- SECURITY INVOKER, so RLS still applies. RLS alone isn't enough, though: the admin can read every
+-- row, so the function also limits itself to the caller's own customer record. An admin, or a login
+-- with no customer record, gets one row of zeros.
+-- Counts the same way as the assistant_* functions above: a visit is one store-local (Tucson) day
+-- with a purchase or fill that wasn't later corrected, and a corrected fill doesn't count toward
+-- gallons filled. Bottles avoided assumes standard 16.9 oz bottles: 128 oz a gallon, rounded down.
+create or replace function public.my_season_stats(p_start date, p_end date)
+returns table (
+  gallons_filled bigint,
+  visits integer,
+  bottles_avoided bigint,
+  favorite_weekday text,
+  first_visit date,
+  last_visit date,
+  customer_since date
+)
+language plpgsql
+stable
+set search_path = public
+as $$
+begin
+  if p_start is null or p_end is null or p_start > p_end then
+    raise exception 'start must be on or before end';
+  end if;
+  if p_end - p_start > 366 then
+    raise exception 'range must be at most 366 days';
+  end if;
+  return query
+  with me as (
+    select p.id, p.member_since
+    from public.profiles p
+    where p.auth_user_id = auth.uid() and p.role = 'user'
+  ),
+  entries as (
+    select (t.created_at at time zone 'America/Phoenix')::date as d, t.amount
+    from public.gallon_transactions t
+    join me on me.id = t.user_profile_id
+    where t.kind in ('purchase', 'fill')
+      and not exists (select 1 from public.gallon_transactions c where c.corrects_transaction_id = t.id)
+      and t.created_at >= (p_start::timestamp at time zone 'America/Phoenix')
+      and t.created_at < ((p_end + 1)::timestamp at time zone 'America/Phoenix')
+  ),
+  days as (
+    select distinct e.d from entries e
+  ),
+  filled as (
+    select coalesce(sum(-e.amount) filter (where e.amount < 0), 0)::bigint as gallons from entries e
+  )
+  select
+    filled.gallons,
+    (select count(*) from days)::integer,
+    floor(filled.gallons * 128 / 16.9)::bigint,
+    -- The weekday with the most visits; a tie goes to the earlier day of the week (Monday first).
+    (select to_char(days.d, 'FMDay') from days
+     group by extract(isodow from days.d), to_char(days.d, 'FMDay')
+     order by count(*) desc, extract(isodow from days.d)
+     limit 1),
+    (select min(days.d) from days),
+    (select max(days.d) from days),
+    (select me.member_since from me)
+  from filled;
+end;
+$$;
+
+revoke all on function public.my_season_stats(date, date) from public, anon;
+grant execute on function public.my_season_stats(date, date) to authenticated;
 
 -- Lets a signed-in customer's client subscribe to their own balance/history changing
 -- (via Supabase Realtime `postgres_changes`) so an already-open app updates instantly

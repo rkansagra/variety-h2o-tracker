@@ -17,6 +17,7 @@ const loadAdminPanel = () => import("../admin/AdminPanel");
 const loadMenuEditor = () => import("../admin/MenuEditor");
 const loadAssistantPanel = () => import("../admin/AssistantPanel");
 const HistoryScreen = lazy(() => import("./HistoryScreen"));
+const RecapScreen = lazy(() => import("./RecapScreen"));
 const LocationTab = lazy(() => import("./tabs/LocationTab"));
 const SettingsTab = lazy(() => import("./tabs/SettingsTab"));
 const AdminPanel = lazy(loadAdminPanel);
@@ -34,7 +35,7 @@ function navItems(isAdmin, adminPath) {
   return [
     isAdmin
       ? { key: "tracker", to: adminPath, match: "/admin", icon: Users, label: "Customers" }
-      : { key: "tracker", to: "/", match: ["/", "/history"], icon: House, label: "Home" },
+      : { key: "tracker", to: "/", match: ["/", "/history", "/recap"], icon: House, label: "Home" },
     { key: "menu", to: "/menu", match: "/menu", icon: IceCreamCone, label: "Menu" },
     { key: "locations", to: "/location", match: "/location", icon: MapPin, label: "Location" },
     { key: "settings", to: "/settings", match: "/settings", icon: Settings, label: "Settings" },
@@ -248,6 +249,7 @@ export function MainApp() {
             <Route path="location" element={<LocationTab />} />
             <Route path="settings" element={<SettingsTab />} />
             <Route path="history" element={<HistoryScreen />} />
+            <Route path="recap" element={<RecapScreen />} />
             <Route path="admin" element={<AdminRoute adminView={adminView} sizeClass={sizeClass} />} />
             <Route path="admin/customers/:customerId" element={<AdminRoute adminView={adminView} sizeClass={sizeClass} />} />
             <Route path="admin/assistant" element={<AdminRoute adminView={adminView} sizeClass={sizeClass} page="assistant" />} />

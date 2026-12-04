@@ -127,6 +127,8 @@ top under the logo on the web (Netlify's badge covers the web's bottom-right cor
 - `vh2o-tracker-browse-menu-btn`
 - `vh2o-tracker-history-unavailable` (the history couldn't be loaded; the balance still shows)
 - `vh2o-tracker-history-see-all` (opens `/history`; only when there's activity)
+- `vh2o-tracker-recap-banner` (the quarterly recap banner: Jan/Apr/Jul/Oct only, 3+ visits last quarter)
+- `vh2o-tracker-recap-open-btn` (opens `/recap`)
 
 Dynamic transaction rows, grouped by store-local day (`<day>` is `YYYY-MM-DD`):
 
@@ -146,8 +148,22 @@ Dynamic transaction rows, grouped by store-local day (`<day>` is `YYYY-MM-DD`):
 - `vh2o-history-loading`
 - `vh2o-history-error`
 - `vh2o-history-load-more-btn` (only while older entries remain)
+- `vh2o-history-recap-link` (opens `/recap`; Jan/Apr/Jul/Oct only, 3+ visits last quarter)
 - `vh2o-history-entry-day-<day>`
 - `vh2o-history-entry-card-<id>` / `-icon-<id>` / `-amount-<id>` / `-time-<id>` / `-note-<id>`
+
+## Quarterly recap (`/recap`, customers, Jan/Apr/Jul/Oct only)
+
+- `vh2o-recap`
+- `vh2o-recap-back-btn`
+- `vh2o-recap-title` (the quarter's title, e.g. "Your Oct–Dec 2026 at Variety H2O")
+- `vh2o-recap-loading`
+- `vh2o-recap-error`
+- `vh2o-recap-not-enough` (fewer than 3 visits last quarter)
+- `vh2o-recap-card` (the 1080x1920 `<canvas>`; `role="img"` with the card's text as its label)
+- `vh2o-recap-share-btn` (the Android app, and browsers that can share an image file)
+- `vh2o-recap-download-btn` ("Save image", everywhere else)
+- `vh2o-recap-share-error`
 
 ## Tracker (admin)
 

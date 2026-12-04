@@ -110,7 +110,8 @@ fallback for customer data.
   tests can check what was read, not just that something was.
 - `src/test/fakeAdminServer.js` stands in for the admin search functions with the same rules as
   the SQL.
-- `src/test/setup.js` mocks the native Capacitor plugins as "web, no biometry".
+- `src/test/setup.js` mocks the native Capacitor plugins as "web, no biometry", plus Filesystem and
+  Share for the recap's Android sharing.
 - Screen tests render with a fake `UserContext`; `UserProvider.test.jsx` runs the real provider
   against the fake client.
 
@@ -126,6 +127,8 @@ SECURITY DEFINER functions. Each seeds its own synthetic data and rolls back:
 - `admin_lists.test.sql`: search matching, filters, sorting, the 3-character minimum, wildcard
   escaping, and admin-only access.
 - `assistant_tools.test.sql`: the assistant's functions are read-only and admin-only.
+- `season_recap.test.sql`: the quarterly recap's `my_season_stats()` counts only the caller's own
+  record (the admin and unlinked logins get zeros), nets out corrections, and uses Tucson days.
 
 CI (`.github/workflows/test.yml`) runs lint, the unit tests, and the build, then runs
 `supabase/tests/supabase_stub.sql` (Supabase's roles and `auth.uid()`), `schema.sql` twice (to

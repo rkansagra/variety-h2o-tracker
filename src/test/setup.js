@@ -22,6 +22,17 @@ vi.mock("@capacitor/core", () => ({
   },
 }));
 
+// The recap's native sharing in the Android app (lib/recapImage.js): write the PNG to the cache
+// folder, then open the share sheet. Recap.test.jsx checks the calls.
+vi.mock("@capacitor/filesystem", () => ({
+  Directory: { Cache: "CACHE" },
+  Filesystem: { writeFile: vi.fn(async () => ({ uri: "file:///data/cache/variety-h2o-recap.png" })) },
+}));
+
+vi.mock("@capacitor/share", () => ({
+  Share: { share: vi.fn(async () => ({})) },
+}));
+
 vi.mock("@capacitor/app", () => ({
   App: {
     addListener: vi.fn(async () => ({ remove: vi.fn() })),

@@ -29,7 +29,9 @@ index card that tracked each customer's balance.
 
 - **Customers**, almost always on their phones, see their gallon balance and every fill and
   purchase, grouped by day with any note from staff, updated live when staff ring them up. They
-  sign in with a 6-digit code sent to their email; there are no passwords.
+  sign in with a 6-digit code sent to their email; there are no passwords. Every quarter,
+  regulars get a Spotify Wrapped-style card of their last three months, ready to post to their
+  story.
 - **Staff** run the counter from a laptop: type 3 characters of a customer's number or name, tap jug
   sizes (5 + 5 for two jugs) or a prepaid package, and press Filled or Bought. It saves at once
   and offers Undo for 10 seconds instead of asking "are you sure?" every time. Staff also add
@@ -125,6 +127,32 @@ the service-role key. They never return email addresses. Every answer lists the 
 so the owners can check where a number came from. `assistant_tools.test.sql` verifies the
 functions are read-only and admin-only.
 
+### A quarterly recap that's safe to share
+In January, April, July, and October, customers with at least 3 visits in the quarter just ended
+get a card of it: gallons filled, visits, plastic bottles skipped, favorite refill day. When they
+post it, the shop gets word of mouth (the owners pair it with an in-store deal: free gallons for
+keeping it on your story for 12 hours). It works everywhere the app does: the website, the iOS
+home-screen app, and the Android app.
+- **Nothing on it identifies the customer:** no name, email, customer number, or balance. The
+  tests read back every string drawn on the card and check.
+- **Only your own numbers.** `my_season_stats()` runs as the caller, under RLS. But RLS lets the
+  admin read every row, so it also limits itself to the caller's own record; otherwise the admin's
+  "recap" would be the whole shop's. It counts a visit the same way the assistant does.
+  `season_recap.test.sql` checks that another customer's rows stay invisible and the admin gets
+  zeros.
+- **Sharing is always the customer's tap.** The card is drawn on a 1080×1920 `<canvas>` (an
+  Instagram story) from the theme's color tokens, with no drawing library, and previewed first.
+  Browsers hand it to the phone's share sheet through the Web Share API, or save a PNG where they
+  can't share files. The Android app's webview can do neither, so there the app writes the PNG to
+  its private cache folder and opens Android's own share sheet on it (Capacitor's Filesystem and
+  Share plugins, through the app's FileProvider, with no storage permission).
+
+<img src="docs/screenshots/recap-card.png" alt="A quarterly recap card: Your Oct–Dec 2026 at Variety H2O, 142 gallons filled, 12 visits, 1,075 plastic bottles skipped, Saturdays as the favorite refill day, customer since March 2024, and varietyh2o.com" width="240">
+<img src="docs/screenshots/recap-share-android.png" alt="The Android app's share sheet over the recap screen: Sharing image, with a thumbnail of the card, the card's text, and apps to share to" width="240">
+
+*Left, a made-up customer's card. Right, the Android app handing a test account's card to
+Android's share sheet (emulator, build 7).*
+
 ### Error reports that can't identify a customer
 Production errors from the website and the Android app go to Sentry, minus anything that could
 say whose they were: no user, IP address, cookies, headers, or console output, and every
@@ -159,10 +187,10 @@ logo comes in sizes that match where it's drawn.
 
 ## Testing
 
-- **244 unit and component tests** (Vitest + React Testing Library) against a hand-built fake of
+- **275 unit and component tests** (Vitest + React Testing Library) against a hand-built fake of
   the Supabase client, so they never touch real data. They include automated accessibility checks
   (axe-core) of the screens behind sign-in, which Lighthouse can't reach.
-- **8 SQL test suites** for what the client can't check: RLS, grants, and the security-sensitive
+- **9 SQL test suites** for what the client can't check: RLS, grants, and the security-sensitive
   functions. Each seeds synthetic data and rolls back. One replays the attacks from a security
   review (all blocked) so they stay blocked.
 - **Evals for the assistant:** 27 owner questions with known answers, 8 of them attempts to make

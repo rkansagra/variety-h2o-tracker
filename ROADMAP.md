@@ -28,8 +28,40 @@ stayed "active" for 60 days.
 - Definitions: a **visit** is one customer on one store-local day (Tucson) with a fill or purchase;
   **inactive** means no visit in 60 days, including never-visited (the admin screen uses the same
   rule). Lookups match number, name, or email; emails are never sent to the model.
+- Test accounts (`profiles.test_account`, the Play reviewer's login) are left out of every answer,
+  so made-up balances never read as real business.
 - Out of scope: customer-facing chat, write actions, auto-sent messages. A possible follow-on:
   draft win-back messages for owners to review and send themselves.
+
+### Q. Quarterly recap card
+A Spotify Wrapped-style card a customer can post: their last quarter in water, branded for the shop, so
+sharing it is free word-of-mouth: everyone gets one, on every platform, so every share can bring
+someone to the store. Merged in PR #87; `my_season_stats()` was applied to the live database on
+2026-12-03. The Android app gets it in build 7 (1.2); its native share was verified on the
+emulator (2026-12-03): the shared PNG matches the card, a receiving app opens it through the
+FileProvider, and cancelling the share sheet shows no error.
+- **Quarterly** (owners' call, 2026-12-03; first tried as December-only, like Spotify Wrapped):
+  the banner, the `/history` link, and `/recap` itself exist only in the first month of each
+  quarter (January, April, July, October; store time) and cover the quarter just ended. January
+  2027 brings the first one, for October-December 2026.
+- **The deal is in store, not in the app:** the owners pair it with a promotion (post your card
+  to your story for at least 12 hours, get 5-10 free gallons), advertised at the counter. Any free
+  gallons are credited at the counter like any other; the app tracks no redemptions.
+- **Framing:** "Your Oct–Dec 2026 at Variety H2O": months, not seasons or "Q4".
+- **On the card:** gallons filled, visits, plastic bottles skipped (16.9 oz, about 7.5 a gallon),
+  favorite refill day, customer since, the logo, and varietyh2o.com. Never a name, email,
+  customer number, or balance. Water only: ice cream sales are in Square, not the ledger.
+- **Where:** a banner on Home and a link on `/history`, both only with 3 or more visits in the
+  quarter; the card itself at `/recap`, previewed before any sharing.
+- **How:** drawn on a 1080x1920 `<canvas>` (Instagram Story size) from the theme's tokens, no
+  drawing library; shared through the Web Share API where the browser can share images (phones,
+  the iOS home-screen app), a PNG download elsewhere. The Android app's webview has neither, so
+  it writes the PNG to its cache folder with `@capacitor/filesystem` and opens Android's share
+  sheet with `@capacitor/share` (through the existing FileProvider; no storage permission). The numbers come from `my_season_stats()`, which counts a visit the same
+  way as the assistant and is tested in `season_recap.test.sql`.
+- **Left out of v1, on purpose:** comparisons ("top 10% of customers": needs a cross-customer
+  function, which RLS rightly blocks) and in-app offers or redemption tracking (the deal runs in
+  store).
 
 ## Later
 - **Rewards program and in-app reminders**, shelved until the owners want one (intake

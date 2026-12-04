@@ -101,6 +101,7 @@
 - Capacitor config: `capacitor.config.json` (`webDir: dist`, app id `com.varietyh2o.app`).
 - Android wrapper uses `applicationId "com.varietyh2o.app"` (`android/app/build.gradle`) (no orientation lock in the manifest -- see `main.jsx`).
   The application ID is permanent once uploaded to Google Play -- never change it.
-- Plugin surface currently includes App, Screen Orientation, and Biometric Auth
-  (`@aparajita/capacitor-biometric-auth`) (see `package.json`, `capacitor.build.gradle`).
+- Plugin surface currently includes App, Screen Orientation, Biometric Auth
+  (`@aparajita/capacitor-biometric-auth`), and Filesystem + Share (the recap card's native sharing,
+  `src/lib/recapImage.js`) (see `package.json`, `capacitor.build.gradle`).
 - Do not hand-edit generated files such as `android/app/capacitor.build.gradle` or `android/app/src/main/assets/public/*`; regenerate through Capacitor build/sync flow.

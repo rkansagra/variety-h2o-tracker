@@ -533,3 +533,53 @@ describe("UserProvider / OAuth session with no linked profile (unlinkedAuthEmail
     expect(screen.getByTestId("unlinked-auth-email")).toHaveTextContent("");
   });
 });
+
+describe("UserProvider / quarterly recap stats (ROADMAP item Q)", () => {
+  const CUSTOMER = { id: "p-77", auth_user_id: "auth-77", email: "rosa@example.com", role: "user", gallons: 40, name: "Rosa", legacy_id: 77 };
+
+  async function renderAsCustomer() {
+    state.user = { id: "auth-77", email: "rosa@example.com" };
+    state.session = { user: state.user };
+    state.setRows("profiles", [CUSTOMER]);
+    state.setSingle("profiles", CUSTOMER);
+    state.setRows("gallon_transactions", []);
+    const { getCtx } = renderProvider();
+    // Waits on the context itself, not the DOM: Probe hands it over in an effect, which can run
+    // just after the email shows.
+    await waitFor(() => expect(getCtx()?.currentUser?.profileId).toBe("p-77"));
+    return getCtx;
+  }
+
+  it("calls my_season_stats for the period and maps its row", async () => {
+    state.rpcResults.my_season_stats = {
+      data: [{
+        gallons_filled: 142, visits: 12, bottles_avoided: 1075, favorite_weekday: "Saturday",
+        first_visit: "2026-10-03", last_visit: "2026-12-02", customer_since: "2024-03-14",
+      }],
+      error: null,
+    };
+    const getCtx = await renderAsCustomer();
+    let result;
+    await act(async () => {
+      result = await getCtx().fetchMyRecapStats({ start: "2026-01-01", end: "2026-12-31" });
+    });
+    expect(sharedMock.client.rpc).toHaveBeenCalledWith("my_season_stats", { p_start: "2026-01-01", p_end: "2026-12-31" });
+    expect(result).toEqual({
+      ok: true,
+      stats: {
+        gallonsFilled: 142, visits: 12, bottlesAvoided: 1075, favoriteWeekday: "Saturday",
+        firstVisit: "2026-10-03", lastVisit: "2026-12-02", customerSince: "2024-03-14",
+      },
+    });
+  });
+
+  it("passes an error through", async () => {
+    state.rpcResults.my_season_stats = { data: null, error: { message: "range must be at most 366 days" } };
+    const getCtx = await renderAsCustomer();
+    let result;
+    await act(async () => {
+      result = await getCtx().fetchMyRecapStats({ start: "2026-01-01", end: "2027-12-31" });
+    });
+    expect(result).toEqual({ ok: false, message: "range must be at most 366 days" });
+  });
+});

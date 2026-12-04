@@ -112,6 +112,10 @@ set role = excluded.role,
   (once per entry, never below zero, not counted as a visit).
 - The customer's own Home tab shows their 5 most recent transactions; admin can open a customer's
   full transaction history from the customer panel for reconciliation or disputes.
+- The quarterly recap card (`/recap`, ROADMAP item Q) gets its numbers from `my_season_stats(start,
+  end)`: `STABLE`, `SECURITY INVOKER`, and limited to the caller's own customer record (the admin
+  gets zeros), counting visits the same way as the assistant. It returns totals only, never a
+  name, email, customer number, or balance.
 - There is no localStorage fallback for customers/balances/transactions — if Supabase is unreachable,
   the app shows no data rather than risking stale or fabricated numbers.
 
@@ -155,6 +159,10 @@ The pieces:
 - **Read-only tools**: the `assistant_*` functions in `schema.sql`. They're `STABLE`, so they can't
   write, and `SECURITY INVOKER`, so they run under the caller's RLS. Each one refuses anyone who
   isn't an admin. They never return email addresses.
+- **Test accounts**: a profile with `test_account = true`, such as the Play reviewer's login, is
+  left out of every tool, so its made-up gallons and visits never show up in an answer. The admin
+  screens still list it. No signed-in user can set the flag; set it in the SQL editor:
+  `update public.profiles set test_account = true where legacy_id = <customer number>;`
 - **Edge Function** `supabase/functions/admin-assistant/`: checks the caller is an admin, then runs
   Claude with only those tools (`assistant.ts`). It calls the database with the caller's own login
   over read-only GET requests, never with the service-role key. It logs tool names, token counts,

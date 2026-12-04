@@ -38,6 +38,12 @@ values
   -- An anonymized customer whose balance was forfeited.
   ('00000000-0000-4000-a000-000000000104', null, null, 'user', 'Deleted customer', 990104, 0, null, '2021-03-02 18:00+00', '2021-03-02 18:00+00');
 
+-- A test account (like the Play reviewer's login): a big made-up balance, a purchase before
+-- anyone else's first entry, and a fill on Ana and Ben's day. Every tool must leave it out, so
+-- the exact counts below would change if one didn't.
+insert into public.profiles (id, role, name, legacy_id, gallons, last_transaction_at, test_account)
+values ('00000000-0000-4000-a000-000000000105', 'user', 'Tess Test', 990105, 3500, '2021-03-01 18:00+00', true);
+
 insert into public.gallon_transactions (user_profile_id, actor_profile_id, amount, previous_balance, new_balance, note, created_at, kind)
 values
   -- 2021-03-01 (a Monday): Ana buys 20 and fills 5 (one visit); Ben fills 3.
@@ -49,7 +55,10 @@ values
   -- Forfeit on 03-02: not a visit.
   ('00000000-0000-4000-a000-000000000104', '00000000-0000-4000-a000-000000000001', -4, 4, 0, 'Balance forfeited: account deleted', '2021-03-02 18:00+00', 'forfeit'),
   -- Ana, 3 days ago.
-  ('00000000-0000-4000-a000-000000000101', '00000000-0000-4000-a000-000000000001', 5, 5, 10, null, now() - interval '3 days', 'purchase');
+  ('00000000-0000-4000-a000-000000000101', '00000000-0000-4000-a000-000000000001', 5, 5, 10, null, now() - interval '3 days', 'purchase'),
+  -- The test account: buys 3505 on 2021-02-15, fills 5 on 03-01.
+  ('00000000-0000-4000-a000-000000000105', '00000000-0000-4000-a000-000000000001', 3505, 0, 3505, null, '2021-02-15 18:00+00', 'purchase'),
+  ('00000000-0000-4000-a000-000000000105', '00000000-0000-4000-a000-000000000001', -5, 3505, 3500, null, '2021-03-01 18:00+00', 'fill');
 
 -- ---------- Static checks: every assistant function is read-only, runs as the caller, and
 -- can't be called logged out ----------
@@ -128,7 +137,8 @@ begin
   if a.customers_with_login - b.customers_with_login <> 1 then raise exception 'FAIL summary logins'; end if;
   if a.customers_never_visited - b.customers_never_visited <> 1 then raise exception 'FAIL summary never visited +%', a.customers_never_visited - b.customers_never_visited; end if;
   if a.deleted_customers - b.deleted_customers <> 1 then raise exception 'FAIL summary deleted'; end if;
-  if a.first_ledger_day > '2021-03-01' then raise exception 'FAIL summary first day %', a.first_ledger_day; end if;
+  -- 2021-03-01, not the test account's 02-15 (real ledger entries start years after 2021).
+  if a.first_ledger_day is distinct from '2021-03-01' then raise exception 'FAIL summary first day %', a.first_ledger_day; end if;
 end $$;
 
 do $$
@@ -236,6 +246,11 @@ begin
   if ids is not null then raise exception 'FAIL anonymized customer found'; end if;
   select array_agg(legacy_id) into ids from public.assistant_customer_lookup('Admin Test');
   if ids is not null then raise exception 'FAIL admin found by lookup'; end if;
+  -- Nor are test accounts, by number or by name.
+  select array_agg(legacy_id) into ids from public.assistant_customer_lookup('990105');
+  if ids is not null then raise exception 'FAIL test account found by number'; end if;
+  select array_agg(legacy_id) into ids from public.assistant_customer_lookup('Tess');
+  if ids is not null then raise exception 'FAIL test account found by name'; end if;
   begin
     perform * from public.assistant_customer_lookup('   ');
     raise exception 'FAIL blank lookup was allowed';
@@ -258,6 +273,12 @@ begin
   begin
     perform * from public.assistant_customer_history(990104);
     raise exception 'FAIL anonymized history was returned';
+  exception when raise_exception then
+    if sqlerrm <> 'No customer with that number' then raise; end if;
+  end;
+  begin
+    perform * from public.assistant_customer_history(990105);
+    raise exception 'FAIL test account history was returned';
   exception when raise_exception then
     if sqlerrm <> 'No customer with that number' then raise; end if;
   end;

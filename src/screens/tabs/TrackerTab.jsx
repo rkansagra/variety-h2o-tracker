@@ -3,6 +3,8 @@ import { useUser } from "../../userContext";
 import { WATER_TYPE_LABELS } from "../../lib/customers";
 import { styles } from "../../styles";
 import LedgerDayList from "../../components/LedgerDayList";
+import { hasEnoughVisits } from "../../lib/recap";
+import { recapAvailable, useRecapStats } from "../../lib/useRecapStats";
 
 // Home (`/`): a signed-in customer's balance and recent activity (grouped by day, with a link to
 // the full history at /history), or a sign-in prompt for someone
@@ -13,6 +15,10 @@ export default function TrackerTab() {
   const isCustomerHome = Boolean(currentUser && currentUser.role !== "admin");
   const history = isCustomerHome ? (notifications || []).filter((n) => n.userId === currentUser.id) : [];
   const firstName = (currentUser?.name || "").trim().split(/\s+/)[0];
+  // The quarterly recap banner (ROADMAP item Q): in recap months only, for customers with enough
+  // visits to make a card worth sharing. Nothing shows while loading or if it fails.
+  const recap = useRecapStats(isCustomerHome && recapAvailable());
+  const showRecapBanner = hasEnoughVisits(recap.stats);
 
   return (
     <div id="vh2o-tracker-home" className={isCustomerHome ? "vh2o-home" : undefined}>
@@ -68,6 +74,20 @@ export default function TrackerTab() {
           </div>
         ) : isCustomerHome ? (
           <>
+            {showRecapBanner && (
+              <section id="vh2o-tracker-recap-banner" aria-label="Your recap"
+                style={{ ...styles.card, padding: 16, display: "flex", flexDirection: "column", gap: 8, marginBottom: 16 }}>
+                <div style={{ fontSize: 16, fontWeight: 800, color: "var(--vh2o-text)" }}>{recap.period.title}</div>
+                <p style={{ margin: 0, fontSize: 14, lineHeight: "20px", color: "var(--vh2o-text-muted)" }}>
+                  {recap.stats.gallonsFilled.toLocaleString()} gallons and {recap.stats.visits.toLocaleString()} visits.
+                  See your recap card and share it if you like.
+                </p>
+                <button id="vh2o-tracker-recap-open-btn" type="button" onClick={() => navigate("/recap")}
+                  style={{ ...styles.secondaryBtn, alignSelf: "flex-start" }}>
+                  See your recap
+                </button>
+              </section>
+            )}
             <h2 id="vh2o-tracker-history-title" style={styles.sectionTitle}>Recent activity</h2>
             <div id="vh2o-tracker-history" className="vh2o-home-history">
             {history.length > 0 ? (

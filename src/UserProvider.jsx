@@ -589,6 +589,32 @@ export function UserProvider({ children }) {
     };
   };
 
+  // The signed-in customer's own totals for one year's recap card (ROADMAP item Q).
+  // my_season_stats() counts only the caller's own record, so this can't return anyone else's.
+  // `start` and `end` are store-local days ("YYYY-MM-DD").
+  const fetchMyRecapStats = async ({ start, end }) => {
+    if (!currentUser?.profileId || currentUser.role === "admin") {
+      return { ok: false, message: "Not signed in" };
+    }
+    const { data, error } = await supabase.rpc("my_season_stats", { p_start: start, p_end: end });
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+    const row = (Array.isArray(data) ? data[0] : data) || {};
+    return {
+      ok: true,
+      stats: {
+        gallonsFilled: Number(row.gallons_filled || 0),
+        visits: Number(row.visits || 0),
+        bottlesAvoided: Number(row.bottles_avoided || 0),
+        favoriteWeekday: row.favorite_weekday || null,
+        firstVisit: row.first_visit || null,
+        lastVisit: row.last_visit || null,
+        customerSince: row.customer_since || null,
+      },
+    };
+  };
+
   const fetchUserHistory = async (profileId) => {
     const { data, error } = await supabase
       .from("gallon_transactions")
@@ -727,6 +753,7 @@ export function UserProvider({ children }) {
         adjustGallons,
         fetchUserHistory,
         fetchMyHistory,
+        fetchMyRecapStats,
         correctTransaction,
         setCustomerEmail,
         anonymizeCustomer,
