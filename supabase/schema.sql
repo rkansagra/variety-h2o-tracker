@@ -537,12 +537,15 @@ grant execute on function public.admin_set_customer_email(uuid, text) to authent
 
 -- Any signed-in user: returns the caller's customer record, linking it first if this is their
 -- first sign-in. Links the one unlinked customer record whose email matches the login's email,
--- and only when that email is confirmed AND the login has no password:
---   - A confirmed email proves the person reading that inbox signed in (emailed code or Google).
---   - A login with a password is refused even when confirmed. Customers sign in with codes or
---     Google, which never set one, while a password sign-up made straight through the Auth API
---     could be auto-confirmed (if "Confirm email" is off) or could have been planted before the
---     real customer's first code sign-in confirmed it. Either way, its creator knows the password.
+-- and only when that email is confirmed: that proves the person reading that inbox signed in
+-- (emailed code or Google). "Confirm email" must stay on in Auth, or a password sign-up made
+-- straight through the Auth API would count as confirmed.
+-- A login's password says nothing either way: Supabase gives every emailed-code sign-up a random
+-- one nobody knows, so refusing logins with a password refused every first-time customer
+-- (ROADMAP item W). Accepted risk, the owners' call (2026-12-14): someone who knows a customer's
+-- email could sign up with it and a password before that customer's first sign-in; once the
+-- customer confirms the email, that password also signs in, and shows that one customer's
+-- balance and history (read-only: gallons move only at the counter).
 -- Returns null when there's nothing to link (the app then asks the customer to see staff).
 -- Never links an admin record or a deleted customer's.
 create or replace function public.link_my_profile()
@@ -565,9 +568,7 @@ begin
   end if;
 
   select * into login from auth.users where id = auth.uid();
-  if login.email is null
-    or login.email_confirmed_at is null
-    or coalesce(login.encrypted_password, '') <> '' then
+  if login.email is null or login.email_confirmed_at is null then
     return null;
   end if;
 

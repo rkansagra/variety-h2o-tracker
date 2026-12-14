@@ -39,6 +39,9 @@ export default function AdminPanel({ view, sizeClass }) {
   const [newCustomerEmail, setNewCustomerEmail] = useState("");
   const [addCustomerError, setAddCustomerError] = useState("");
   const [isSavingCustomer, setIsSavingCustomer] = useState(false);
+  // After Add customer: whether the welcome email went out, shown above that customer's card.
+  // { customerId, text, sent }
+  const [addedNotice, setAddedNotice] = useState(null);
   // Search results, tagged with the search they answer, so a slow response never shows under a
   // newer query.
   const [results, setResults] = useState({ key: "", customers: [], totalMatches: 0, error: "" });
@@ -121,12 +124,21 @@ export default function AdminPanel({ view, sizeClass }) {
     e.preventDefault();
     setAddCustomerError("");
     setIsSavingCustomer(true);
-    const result = await addCustomer(newCustomerName.trim(), newCustomerEmail.trim());
+    const name = newCustomerName.trim();
+    const email = newCustomerEmail.trim();
+    const result = await addCustomer(name, email);
     setIsSavingCustomer(false);
     if (!result.ok) {
       setAddCustomerError(result.message || "Unable to add the customer");
       return;
     }
+    setAddedNotice({
+      customerId: result.customerId,
+      sent: result.welcomeEmailSent,
+      text: result.welcomeEmailSent
+        ? `Added ${name}. We emailed ${email} how to sign in.`
+        : `Added ${name}, but the welcome email didn't go out. Tell them to sign in at varietyh2o.com with ${email}.`,
+    });
     cancelAddCustomer();
     refreshData();
     setSearchQuery(String(result.customerId));
@@ -333,6 +345,20 @@ export default function AdminPanel({ view, sizeClass }) {
                 <button id="vh2o-admin-back-btn" type="button" className="vh2o-admin-back" onClick={() => navigate("/admin")}>
                   <ChevronLeft size={ICON_SIZE.inline + 2} aria-hidden="true" /> All customers
                 </button>
+              )}
+              {addedNotice?.customerId === selected.id && (
+                <p
+                  id="vh2o-admin-add-customer-notice"
+                  role="status"
+                  style={{
+                    margin: "0 0 12px", padding: "10px 12px", fontSize: 14,
+                    borderRadius: "var(--vh2o-radius-control)",
+                    background: addedNotice.sent ? "var(--vh2o-success-tint)" : "var(--vh2o-warning-tint)",
+                    color: "var(--vh2o-text)",
+                  }}
+                >
+                  {addedNotice.text}
+                </p>
               )}
               <AdminUserRow
                 key={selected.id}

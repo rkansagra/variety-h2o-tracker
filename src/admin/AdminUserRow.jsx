@@ -23,7 +23,8 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
   // Sign-in email for a customer with no login yet. Signing in with a code sent to it links them.
   const [emailDraft, setEmailDraft] = useState(user.email || "");
   const [emailError, setEmailError] = useState("");
-  const [emailSaved, setEmailSaved] = useState(false);
+  // After a save: null, or { sent } (whether the welcome email went out).
+  const [emailSaved, setEmailSaved] = useState(null);
   const [isSavingEmail, setIsSavingEmail] = useState(false);
   // Deleting a customer's data can't be undone, so it takes typing their customer ID.
   const [isConfirmingDelete, setIsConfirmingDelete] = useState(false);
@@ -93,7 +94,7 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
   const handleSaveEmail = async (e) => {
     e.preventDefault();
     setEmailError("");
-    setEmailSaved(false);
+    setEmailSaved(null);
     setIsSavingEmail(true);
     const result = await onSetEmail(user, emailDraft.trim());
     setIsSavingEmail(false);
@@ -101,7 +102,7 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
       setEmailError(result.message || "Unable to save the email");
       return;
     }
-    setEmailSaved(true);
+    setEmailSaved({ sent: Boolean(result.welcomeEmailSent) });
   };
 
   const cancelDelete = () => {
@@ -319,7 +320,7 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
               type="email"
               autoComplete="off"
               value={emailDraft}
-              onChange={(e) => { setEmailDraft(e.target.value); setEmailSaved(false); }}
+              onChange={(e) => { setEmailDraft(e.target.value); setEmailSaved(null); }}
               style={{ ...styles.input, padding: "6px", marginBottom: 0, flex: 1, minWidth: 0 }}
             />
             <button
@@ -336,8 +337,14 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
             </button>
           </div>
           {emailSaved && (
-            <p id={`vh2o-admin-user-email-saved-${user.id}`} style={{ margin: 0, color: "var(--vh2o-success)", fontSize: 12 }}>
-              Saved. They can sign in now with a code sent to this email.
+            <p
+              id={`vh2o-admin-user-email-saved-${user.id}`}
+              role="status"
+              style={{ margin: 0, color: emailSaved.sent ? "var(--vh2o-success)" : "var(--vh2o-warning)", fontSize: 12 }}
+            >
+              {emailSaved.sent
+                ? "Saved. We emailed them how to sign in with a code."
+                : "Saved, but the welcome email didn't go out. Tell them to sign in at varietyh2o.com with this email."}
             </p>
           )}
           {emailError && (

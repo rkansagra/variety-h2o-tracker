@@ -375,11 +375,39 @@ describe("UserProvider / admin actions", () => {
     });
 
     expect(sharedMock.client.rpc).toHaveBeenCalledWith("admin_add_customer", { p_name: "Eli", p_email: "eli@example.com" });
-    expect(result).toEqual({ ok: true, customerId: 43 });
+    // Then the welcome email, by customer number: the function reads the address itself.
+    expect(sharedMock.client.functions.invoke).toHaveBeenCalledWith("welcome-email", { body: { customerNumber: 43 } });
+    expect(result).toEqual({ ok: true, customerId: 43, welcomeEmailSent: true });
+  });
+
+  it("still adds the customer when the welcome email fails, and says so", async () => {
+    state.rpcResults.admin_add_customer = { data: { id: "p-43", legacy_id: 43 }, error: null };
+    state.functionResults["welcome-email"] = { data: null, error: { message: "Edge Function returned a non-2xx status code" } };
+    const getCtx = await renderAsAdmin();
+
+    let result;
+    await act(async () => {
+      result = await getCtx().addCustomer("Eli", "eli@example.com");
+    });
+
+    expect(result).toEqual({ ok: true, customerId: 43, welcomeEmailSent: false });
+  });
+
+  it("sends no welcome email when the customer couldn't be added", async () => {
+    state.rpcResults.admin_add_customer = { data: null, error: { message: "Another customer already has this email" } };
+    const getCtx = await renderAsAdmin();
+
+    let result;
+    await act(async () => {
+      result = await getCtx().addCustomer("Eli", "eli@example.com");
+    });
+
+    expect(result).toEqual({ ok: false, message: "Another customer already has this email" });
+    expect(sharedMock.client.functions.invoke).not.toHaveBeenCalledWith("welcome-email", expect.anything());
   });
 
   it("saves a sign-in email through admin_set_customer_email, and passes refusals through", async () => {
-    state.rpcResults.admin_set_customer_email = { data: {}, error: null };
+    state.rpcResults.admin_set_customer_email = { data: { id: "p-42", legacy_id: 42 }, error: null };
     const getCtx = await renderAsAdmin();
 
     let saved;
@@ -387,7 +415,10 @@ describe("UserProvider / admin actions", () => {
       saved = await getCtx().setCustomerEmail("p-42", "dana@example.com");
     });
     expect(sharedMock.client.rpc).toHaveBeenCalledWith("admin_set_customer_email", { target_profile_id: "p-42", p_email: "dana@example.com" });
-    expect(saved).toEqual({ ok: true });
+    // An imported customer gets the welcome email too, by customer number.
+    expect(sharedMock.client.functions.invoke).toHaveBeenCalledWith("welcome-email", { body: { customerNumber: 42 } });
+    expect(saved).toEqual({ ok: true, welcomeEmailSent: true });
+    sharedMock.client.functions.invoke.mockClear();
 
     state.rpcResults.admin_set_customer_email = { data: null, error: { message: "Another customer already has this email" } };
     let refused;
@@ -395,6 +426,19 @@ describe("UserProvider / admin actions", () => {
       refused = await getCtx().setCustomerEmail("p-42", "taken@example.com");
     });
     expect(refused).toEqual({ ok: false, message: "Another customer already has this email" });
+    expect(sharedMock.client.functions.invoke).not.toHaveBeenCalled();
+  });
+
+  it("still saves an imported customer's email when the welcome email fails, and says so", async () => {
+    state.rpcResults.admin_set_customer_email = { data: { id: "p-42", legacy_id: 42 }, error: null };
+    state.functionResults["welcome-email"] = { data: null, error: { message: "Edge Function returned a non-2xx status code" } };
+    const getCtx = await renderAsAdmin();
+
+    let saved;
+    await act(async () => {
+      saved = await getCtx().setCustomerEmail("p-42", "dana@example.com");
+    });
+    expect(saved).toEqual({ ok: true, welcomeEmailSent: false });
   });
 
   it("deletes a customer's personal data through admin_anonymize_customer", async () => {

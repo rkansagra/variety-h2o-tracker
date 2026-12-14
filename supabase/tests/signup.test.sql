@@ -1,6 +1,6 @@
 -- Tests for email sign-up (ROADMAP item G): link_my_profile() links a login to the customer
--- record with the same email only when the email is confirmed, the login has no password, and
--- the record is an unlinked, undeleted customer; admin_set_customer_email() and
+-- record with the same email only when the email is confirmed and the record is an unlinked,
+-- undeleted customer, whether or not the login has a password; admin_set_customer_email() and
 -- admin_add_customer() are admin-only and keep emails unique and normalized; and deleting a login
 -- unlinks its record.
 --
@@ -10,13 +10,14 @@
 begin;
 
 -- ---------- Seed ----------
--- Logins. "code" logins are confirmed with no password, like an emailed-code or Google sign-in.
+-- Logins. Like the real ones: Supabase gives an emailed-code sign-up a random password, and a
+-- Google sign-in has none. Both must link (a code login refused for its password was ROADMAP item W).
 insert into auth.users (id, email, email_confirmed_at, encrypted_password)
 values
   ('00000000-0000-4000-b000-000000000401', 'admin.signup@example.com', now(), 'hashed'),
-  ('00000000-0000-4000-b000-000000000402', 'dana.signup@example.com', now(), null),   -- code login
-  ('00000000-0000-4000-b000-000000000403', 'eve.signup@example.com', null, null),     -- unconfirmed
-  ('00000000-0000-4000-b000-000000000404', 'mal.signup@example.com', now(), 'hashed'), -- has a password
+  ('00000000-0000-4000-b000-000000000402', 'dana.signup@example.com', now(), 'hashed'), -- code login
+  ('00000000-0000-4000-b000-000000000403', 'eve.signup@example.com', null, 'hashed'), -- unconfirmed
+  ('00000000-0000-4000-b000-000000000404', 'gina.signup@example.com', now(), null),   -- Google login
   ('00000000-0000-4000-b000-000000000405', 'nobody.signup@example.com', now(), ''),   -- no record has this email
   ('00000000-0000-4000-b000-000000000406', 'gone.signup@example.com', now(), null),   -- record was deleted
   ('00000000-0000-4000-b000-000000000407', 'boss.signup@example.com', now(), null),   -- record is an admin's
@@ -29,7 +30,7 @@ values
   -- Mixed case on purpose: matching ignores case.
   ('00000000-0000-4000-a000-000000000402', null, 'Dana.Signup@Example.com', 'user', 'Dana Signup', 990402, 40, null),
   ('00000000-0000-4000-a000-000000000403', null, 'eve.signup@example.com', 'user', 'Eve Signup', 990403, 0, null),
-  ('00000000-0000-4000-a000-000000000404', null, 'mal.signup@example.com', 'user', 'Victim Signup', 990404, 80, null),
+  ('00000000-0000-4000-a000-000000000404', null, 'gina.signup@example.com', 'user', 'Gina Signup', 990404, 80, null),
   ('00000000-0000-4000-a000-000000000406', null, 'gone.signup@example.com', 'user', 'Deleted customer', 990406, 0, now()),
   ('00000000-0000-4000-a000-000000000407', null, 'boss.signup@example.com', 'admin', 'Boss Signup', 990407, 0, null),
   ('00000000-0000-4000-a000-000000000408', '00000000-0000-4000-b000-000000000408', 'linked.signup@example.com', 'user', 'Linked Signup', 990408, 3, null),
@@ -65,7 +66,7 @@ begin
   if got is distinct from 990402 then raise exception 'FAIL second sign-in returned %', got; end if;
 
   if pg_temp.link_as('403') is not null then raise exception 'FAIL unconfirmed email was linked'; end if;
-  if pg_temp.link_as('404') is not null then raise exception 'FAIL login with a password was linked'; end if;
+  if pg_temp.link_as('404') is distinct from 990404 then raise exception 'FAIL Google login not linked'; end if;
   if pg_temp.link_as('405') is not null then raise exception 'FAIL unknown email linked something'; end if;
   if pg_temp.link_as('406') is not null then raise exception 'FAIL deleted customer was linked'; end if;
   if pg_temp.link_as('407') is not null then raise exception 'FAIL admin record was linked'; end if;
@@ -73,8 +74,6 @@ begin
   got := pg_temp.link_as('408');
   if got is distinct from 990408 then raise exception 'FAIL already-linked login returned %', got; end if;
 
-  select auth_user_id into linked_to from public.profiles where legacy_id = 990404;
-  if linked_to is not null then raise exception 'FAIL victim record was linked'; end if;
 end $$;
 
 -- Signed out: refused.

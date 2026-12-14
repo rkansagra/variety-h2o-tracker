@@ -84,7 +84,8 @@ customer's name, email, and balance.
    - Auth settings from `SUPABASE_SETUP.md` section 3: Resend SMTP, the code-only email
      templates, Google sign-in, redirect URLs.
    - The admin login (section 4), the assistant's Edge Function and its API key secret
-     (section 8), and a new `backup_reader` password plus the GitHub secret.
+     (section 8), the welcome-email Edge Function and its Resend key secret
+     (section 8a), and a new `backup_reader` password plus the GitHub secret.
    - `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` in Netlify, then a production deploy. The
      Android app has the old address built in, so it needs a new release.
 

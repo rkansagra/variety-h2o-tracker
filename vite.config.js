@@ -43,9 +43,19 @@ export default defineConfig(({ command, mode }) => {
       // Should any Android install still have a service worker, the one it would update to deletes
       // its caches and unregisters itself.
       selfDestroying: android,
-      // The service worker's own source maps would be written after the Sentry upload deletes the
-      // app's, and then served; it's library code, so skip them.
-      workbox: { sourcemap: false },
+      workbox: {
+        // The service worker's own source maps would be written after the Sentry upload deletes
+        // the app's, and then served; it's library code, so skip them.
+        sourcemap: false,
+        // A new deploy's service worker takes over at once, so the next load or launch runs the
+        // new build. autoUpdate turns these on only with injectRegister 'auto', so 'script-defer'
+        // above had quietly turned them off: the new worker waited until every window of the site
+        // closed, which a home-screen app on an iPhone rarely does. Open pages aren't reloaded
+        // (an admin could be mid-entry); one that asks for a file the deploy removed reloads
+        // itself (vite:preloadError in main.jsx). CI checks the built sw.js for both.
+        skipWaiting: true,
+        clientsClaim: true,
+      },
       manifest: {
         name: 'Variety H2O + Ice Cream Tracker',
         short_name: 'Variety H2O',

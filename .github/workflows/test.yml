@@ -18,6 +18,17 @@ jobs:
       - run: npm run lint
       - run: npm run test
       - run: npm run build
+      # A deploy's service worker must take over at once, not wait for every window to close:
+      # vite-plugin-pwa drops skipWaiting/clientsClaim without a word when injectRegister changes
+      # (vite.config.js). Waiting shows up as a SKIP_WAITING message handler instead.
+      - name: Service worker takes over on update
+        run: |
+          node -e "
+            const sw = require('fs').readFileSync('dist/sw.js', 'utf8');
+            const ok = sw.includes('self.skipWaiting()') && /\.clientsClaim\(\)/.test(sw) && !sw.includes('SKIP_WAITING');
+            if (!ok) { console.error('dist/sw.js waits for every window to close: set workbox skipWaiting and clientsClaim'); process.exit(1); }
+            console.log('dist/sw.js: skipWaiting + clientsClaim');
+          "
 
   # schema.sql must run from scratch, and the SQL tests check the database-side security
   # (e.g. that the assistant's tools are read-only and admin-only). Plain Postgres plus a stub

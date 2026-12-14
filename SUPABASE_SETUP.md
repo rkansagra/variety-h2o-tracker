@@ -45,10 +45,11 @@ Create `.env` from `.env.example` and set:
 
 In Supabase Dashboard → Authentication:
 
-- **Email provider on, "Confirm email" ON.** Code sign-ins confirm the email themselves. With it
-  off, a password sign-up made straight through the API would count as confirmed without anyone
-  proving they own the address. (`link_my_profile()` also refuses any login that has a password,
-  so customer records stay safe even if this is ever switched off, but leave it on.)
+- **Email provider on, "Confirm email" ON. Never turn it off.** Code sign-ins confirm the email
+  themselves. With it off, a password sign-up made straight through the API would count as
+  confirmed without anyone proving they own the address, and `link_my_profile()` would link it to
+  that customer's record. (It can't refuse logins with a password: Supabase gives every
+  emailed-code sign-up a random one.)
 - **Custom SMTP (required for customers).** Supabase's built-in sender only emails members of the
   project's team, at a few messages an hour. This project uses Resend (free tier):
   1. In Resend, add the domain (e.g. `varietyh2o.com`) and add the records it lists wherever
@@ -126,14 +127,17 @@ Customer records come from staff, never from sign-up:
 1. **Add customer** (customer panel on Home): a name and an email, both required (every customer
    sets up their own sign-in with their email). It calls
    `admin_add_customer(...)`, which assigns the next customer number from
-   `profiles_legacy_id_seq` with a 0 balance. Imported customers already have records.
+   `profiles_legacy_id_seq` with a 0 balance. The app then calls the `welcome-email` Edge
+   Function, which emails the customer how to sign in (section 8a). Imported customers already
+   have records.
 2. **Imported customers** (no email yet) get theirs at the counter: the "Email for app sign-in"
    field on a customer with no login. It calls `admin_set_customer_email(...)`, which keeps emails
-   lowercase and unique; an email can be corrected but not cleared.
+   lowercase and unique; an email can be corrected but not cleared. Each save also sends the
+   welcome email (section 8a).
 3. The customer signs in with a code sent to that email (or Google with that address). On the first
    sign-in the app calls `link_my_profile()`, which links the login to the one unlinked customer
-   record with that email, only if the email is confirmed and the login has no password. It never
-   links an admin or deleted record.
+   record with that email, only if the email is confirmed. It never links an admin or deleted
+   record.
 4. Someone whose email isn't on any record lands on `/no-account`, which asks them to have staff
    add it and offers **Check again**.
 
@@ -180,6 +184,35 @@ Without the API key the function answers "The assistant isn't set up yet (no API
 
 Before changing the system prompt, the tools, or `ASSISTANT_MODEL`, run the evals
 (`npm run eval:assistant`, see `docs/DEVELOPMENT.md`). They need no Supabase project.
+
+## 8a) Welcome email
+
+When staff add a customer, or save the email of an imported customer, the app calls the Edge
+Function `supabase/functions/welcome-email/` with the customer number. It tells the customer
+their number and how to sign in (go to varietyh2o.com/login, enter that email, type the 6-digit
+code). Staff see on the customer's card whether it went out; if not, the save still stands and
+staff explain sign-in in person.
+
+- **Runs as the caller**, like the assistant: `admin_get_customer()` refuses anyone who isn't an
+  admin, and the address comes from that record, never from the request, so the function can't
+  email an address that isn't a customer's. Customers who can already sign in, deleted ones, and
+  ones with no email get nothing. No service-role key.
+- **Sends through Resend's HTTP API** (not the SMTP that Auth uses) with an idempotency key per
+  customer and address (the address hashed), so a retry within 24 hours doesn't send twice but a
+  corrected address gets its own email. Logs carry the outcome only, never a
+  name or an address.
+- **Copy and sender** are in `welcome.ts` (unit-tested in `welcome.test.ts`); the footer's
+  address and phone come from `store_info`.
+
+To set it up on a project:
+
+1. In Resend, create an API key with **Sending access** limited to the domain (a separate key from
+   the SMTP one, so either can be revoked alone).
+2. Add the Edge Function secret `RESEND_API_KEY` (Dashboard -> Edge Functions -> Secrets).
+   Optionally set `WELCOME_FROM` (default `Variety H2O + Ice Cream <no-reply@varietyh2o.com>`).
+3. Deploy: `supabase functions deploy welcome-email` (JWT verification stays on).
+
+Without the key the function answers 503 and staff see "the welcome email didn't go out".
 
 ## 9) Nightly backups
 

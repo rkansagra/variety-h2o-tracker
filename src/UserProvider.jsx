@@ -659,6 +659,17 @@ export function UserProvider({ children }) {
     return { ok: true };
   };
 
+  // Admin: emails a customer with no login yet how to sign in (the welcome-email Edge Function,
+  // ROADMAP item W), after staff add them or save an imported customer's email. The function reads
+  // the address from the record itself. Returns whether it went out; the save stands either way,
+  // and staff tell the customer in person when it didn't.
+  const sendWelcomeEmail = async (customerNumber) => {
+    const { error } = await supabase.functions.invoke("welcome-email", {
+      body: { customerNumber },
+    });
+    return !error;
+  };
+
   // Admin: adds a customer record (name and email, both required). The database assigns the
   // customer number, and the customer can sign in with a code sent to that email right away.
   const addCustomer = async (name, email) => {
@@ -671,13 +682,14 @@ export function UserProvider({ children }) {
       return { ok: false, message: error.message };
     }
 
-    return { ok: true, customerId: data.legacy_id };
+    return { ok: true, customerId: data.legacy_id, welcomeEmailSent: await sendWelcomeEmail(data.legacy_id) };
   };
 
   // Admin: saves the email on a customer record with no login yet (e.g. an imported customer).
-  // Signing in with a code sent to that email then links the customer's login to it.
+  // Signing in with a code sent to that email then links the customer's login to it. Then the
+  // welcome email goes to that address, as for a new customer (a corrected address gets its own).
   const setCustomerEmail = async (profileId, email) => {
-    const { error } = await supabase.rpc("admin_set_customer_email", {
+    const { data, error } = await supabase.rpc("admin_set_customer_email", {
       target_profile_id: profileId,
       p_email: email,
     });
@@ -686,7 +698,7 @@ export function UserProvider({ children }) {
       return { ok: false, message: error.message };
     }
 
-    return { ok: true };
+    return { ok: true, welcomeEmailSent: await sendWelcomeEmail(data.legacy_id) };
   };
 
   // Honors an account-deletion request (/delete-account/). The admin_anonymize_customer()

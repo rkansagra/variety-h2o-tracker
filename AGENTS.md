@@ -61,7 +61,7 @@
   password (no MFA, by the owners' choice; don't re-add it). Staff add customer
   records with a required email (`admin_add_customer`) and fill in imported customers' emails
   (`admin_set_customer_email`); on first sign-in `link_my_profile()` links the login to the record
-  with that confirmed email (never a login that has a password). The browser never writes
+  with that confirmed email ("Confirm email" must stay on in Auth). The browser never writes
   `auth_user_id`. No match → `/no-account` ("ask staff").
 - See `SUPABASE_SETUP.md` and `supabase/schema.sql` for the full
   schema, RLS policies, and function definitions -- treat `schema.sql` as the canonical,

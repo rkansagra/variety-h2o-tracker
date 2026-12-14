@@ -5,6 +5,38 @@ what has shipped. Item letters and numbers are stable: code comments cite them (
 
 ## Next, in order
 
+### W. Welcome email for new customers
+Until now, adding a customer sent nothing: they learned about their account only if staff told
+them. With the real-customer pilot starting (week of 2026-12-14), adding a customer now emails
+them their customer number and how to sign in (varietyh2o.com/login, that email, the 6-digit
+code). Staff see on the new customer's card whether it went out; if it didn't, the customer is
+still added and staff explain sign-in in person.
+- **How:** the `welcome-email` Edge Function, called by the app after `admin_add_customer`
+  succeeds. It runs as the signed-in admin (no service-role key), reads the address from
+  `admin_get_customer()` rather than the request, and sends only to customers with no login yet,
+  through Resend's HTTP API with a per-customer idempotency key. Setup: `SUPABASE_SETUP.md`
+  section 8a. The privacy policy says customers get this email.
+- **Done 2026-12-14:** Resend key (`RESEND_API_KEY`, sending only), the Edge Function secret, and
+  the function deployed; the `link_my_profile()` fix below applied in the SQL editor; the Confirm
+  signup template switched to the code. On the PR #93 preview, a new test customer got the welcome
+  email, signed in with a 6-digit code, and linked.
+- **Deployed** to production 2026-12-14 (`6970f13`, PR #93). The `link_my_profile()` fix and the
+  docs below came after #93 merged (PR #94).
+- **Found while testing it (2026-12-14): no first-time customer could sign in with a code.**
+  `link_my_profile()` refused any login with a password, to stop one planted before a customer's
+  first sign-in, but Supabase gives every emailed-code sign-up a random password, so every new
+  customer landed on `/no-account` (Google sign-ins worked). The database test had modeled code
+  logins as password-less, so CI never saw it. The owners dropped the rule and accepted the narrow
+  risk (someone who knows a customer's email signs up first and can then see that one customer's
+  balance and history); a confirmed email is still required, so "Confirm email" must stay on.
+  Also found: the Auth **Confirm signup** template still sent a link, not the code.
+- **Imported customers too** (PR #95): saving an imported customer's email at the counter
+  (`admin_set_customer_email`) sends the same email, and the "Saved" line says whether it went
+  out. The duplicate-send key now covers the customer and the (hashed) address, so a corrected
+  typo still reaches the right inbox. The footer reads "added this address to your customer
+  account", which fits both. None of the 400 imported customers had an email yet (2026-12-14),
+  so there was nothing to send in bulk.
+
 ### 3. "Ask the ledger" assistant: eval suite
 The assistant is live (2026-10-16): owners ask plain-language questions about customers,
 balances, and visits, and get answers from the live data. The eval suite is built
@@ -215,7 +247,8 @@ assistant); most of what changed above them dated from the starter template.
 - **Lighthouse fixes** (PR #58): the Nunito font is served from the site instead of Google Fonts
   (no render-blocking third-party stylesheet, and no visitor IP sent to Google, so the privacy
   policy's Google row now covers only Google sign-in); the service worker registers with a
-  deferred script; the browser opens the Supabase connection while the app loads; the logo comes
+  deferred script (which quietly turned off `autoUpdate`'s take-over, so each deploy waited until
+  every window of the site closed; fixed 2026-12-03, and CI now checks the built `sw.js`); the browser opens the Supabase connection while the app loads; the logo comes
   as 240px/480px WebP (13 kB or 27 kB instead of 38 kB); hashed assets are cached for a year; the
   app icon is declared maskable for Android. README screenshots retaken with made-up customers.
   Left as is: the "touch targets" flag (menu rows scrolling under the sticky tab bar) and the

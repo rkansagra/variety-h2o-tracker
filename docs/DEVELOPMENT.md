@@ -74,6 +74,9 @@ Android builds happen locally: they need the Android SDK and the release key
 - `supabase/schema.sql`: the whole database, idempotent and runnable from scratch: tables, RLS,
   column grants, and every function. Kept in sync with each applied migration.
 - `supabase/functions/admin-assistant/`: the Edge Function behind "Ask the ledger".
+- `supabase/functions/welcome-email/`: emails a customer staff just added how to sign in.
+- `supabase/functions/_shared/`: what both functions share (CORS, JSON replies, a client that
+  acts as the caller).
 - `android/`: the Capacitor wrapper. Don't hand-edit generated files; use `npx cap sync android`.
   There's no `ios/`: iOS ships as an installable PWA.
 
@@ -84,7 +87,7 @@ fallback for customer data.
 
 - **Sign-in:** customers get an emailed 6-digit code (`signInWithOtp` + `verifyOtp`) or use Google
   on the web; staff use email + password. On a first sign-in, `link_my_profile()` links the login
-  to the customer record with the same confirmed email (never a login that has a password).
+  to the customer record with the same confirmed email.
 - **Loading:** after sign-in the app reads only the user's own profile and their 5 latest ledger
   entries. Realtime pushes balance changes to an open app.
 - **Admin:** the customer list comes from `admin_search_customers()` (3+ characters, filtered and
@@ -102,8 +105,8 @@ fallback for customer data.
 
 ## Tests
 
-**Unit and component tests** (Vitest, `src/*.test.jsx` and the assistant's
-`supabase/functions/admin-assistant/assistant.test.ts`) never touch a real Supabase project:
+**Unit and component tests** (Vitest, `src/*.test.jsx` and the Edge Functions'
+`supabase/functions/*/*.test.ts`) never touch a real Supabase project:
 
 - `src/test/supabaseMock.js` is a hand-built fake of the `supabase-js` calls the app makes
   (`.from()`, `.rpc()`, `.auth.*`, `.channel()`). It records each call with its arguments, so
@@ -120,8 +123,8 @@ SECURITY DEFINER functions. Each seeds its own synthetic data and rolls back:
 
 - `profile_writes.test.sql`: signed-in users (even the admin) can't write balances, roles, or
   links directly; the ledger function still works.
-- `signup.test.sql`: `link_my_profile()` links only confirmed, password-less logins to unlinked
-  customer records; the admin email and add-customer functions refuse bad input and non-admins.
+- `signup.test.sql`: `link_my_profile()` links only confirmed logins (code logins have Supabase's
+  random password, Google ones none) to unlinked customer records; the admin email and add-customer functions refuse bad input and non-admins.
 - `ledger.test.sql`: entry kinds, corrections (note required, once per entry, never below zero,
   admin-only, not a visit), the kind/amount constraint, and `member_since` as a date.
 - `admin_lists.test.sql`: search matching, filters, sorting, the 3-character minimum, wildcard

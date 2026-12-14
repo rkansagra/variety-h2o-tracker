@@ -182,6 +182,7 @@ Admin sections switcher (above every admin page):
 - `vh2o-admin-add-customer-submit`
 - `vh2o-admin-add-customer-cancel-btn`
 - `vh2o-admin-add-customer-error`
+- `vh2o-admin-add-customer-notice` (on the new customer's card: whether the welcome email went out)
 - `vh2o-admin-user-search-input`
 - `vh2o-admin-user-search-hint` (shown until 3+ characters are typed)
 - `vh2o-admin-customer-searching` (while the current search is loading)
@@ -242,7 +243,7 @@ Customer details (folded; `vh2o-admin-user-details-toggle-<userId>` has `aria-ex
 - `vh2o-admin-user-email-form-<userId>` (customers with no login yet, not deleted)
 - `vh2o-admin-user-email-input-<userId>`
 - `vh2o-admin-user-email-save-btn-<userId>`
-- `vh2o-admin-user-email-saved-<userId>`
+- `vh2o-admin-user-email-saved-<userId>` (says whether the welcome email went out)
 - `vh2o-admin-user-email-error-<userId>`
 - `vh2o-admin-user-data-deleted-<userId>` (pill in the card header once a customer's data was deleted)
 - `vh2o-admin-user-delete-data-btn-<userId>`

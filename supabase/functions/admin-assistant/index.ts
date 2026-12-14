@@ -5,34 +5,10 @@
 // is called. Tool calls go over GET, which PostgREST runs in a read-only transaction.
 // Secrets: ANTHROPIC_API_KEY (required), ASSISTANT_MODEL (optional, see assistant.ts).
 import Anthropic from "npm:@anthropic-ai/sdk@0.131.0";
-import { createClient } from "npm:@supabase/supabase-js@2.118.0";
+import { callerClient, corsHeaders, json } from "../_shared/http.ts";
 import { DEFAULT_MODEL, runAssistant, validateRequest } from "./assistant.ts";
 
 const TIMEOUT_MS = 60_000;
-
-// Bearer-token auth (no cookies), so any origin may call it: the web app, Deploy Previews, and
-// the Android app's webview all differ.
-const corsHeaders = {
-  "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
-  "Access-Control-Allow-Methods": "POST, OPTIONS",
-};
-
-function json(body: unknown, status = 200) {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { ...corsHeaders, "Content-Type": "application/json" },
-  });
-}
-
-// Supabase provides SUPABASE_ANON_KEY on projects with legacy keys and SUPABASE_PUBLISHABLE_KEYS
-// (a JSON object of name -> key) on newer ones.
-function publicKey(): string {
-  const legacy = Deno.env.get("SUPABASE_ANON_KEY");
-  if (legacy) return legacy;
-  const keys = JSON.parse(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS") ?? "{}");
-  return keys.default ?? Object.values(keys)[0] ?? "";
-}
 
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -47,10 +23,7 @@ Deno.serve(async (req) => {
   const authorization = req.headers.get("Authorization");
   if (!authorization) return json({ error: "Sign in first" }, 401);
 
-  const supabase = createClient(Deno.env.get("SUPABASE_URL")!, publicKey(), {
-    global: { headers: { Authorization: authorization } },
-    auth: { persistSession: false, autoRefreshToken: false },
-  });
+  const supabase = callerClient(authorization);
 
   const { error: adminError } = await supabase.rpc("assistant_require_admin", {}, { get: true });
   if (adminError) {

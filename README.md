@@ -62,8 +62,9 @@ flowchart LR
     db[("Postgres<br/>RLS + column grants<br/>ledger functions")]
     realtime["Realtime"]
     assistant["Edge Function<br/>admin-assistant"]
+    welcome["Edge Function<br/>welcome-email"]
   end
-  resend["Resend<br/>SMTP"]
+  resend["Resend<br/>email"]
   claude["Claude API"]
   sentry["Sentry<br/>error reports"]
 
@@ -75,6 +76,9 @@ flowchart LR
   db --> realtime
   realtime -->|"balance updates"| web
   auth -->|"sign-in codes"| resend
+  web -->|"new customer added"| welcome
+  welcome -->|"admin_get_customer,<br/>as the caller"| db
+  welcome -->|"welcome email"| resend
   web -->|"admin questions"| assistant
   assistant -->|"read-only functions,<br/>as the caller"| db
   assistant --> claude
@@ -107,11 +111,12 @@ way, so it's a correction the customer can see in their history, not a deleted r
 ### Passwordless sign-up that links accounts safely
 Staff create the customer record with the customer's email. When the customer later signs in
 with a code sent to that address, `link_my_profile()` links the login to the record. It does
-that only when the email is confirmed **and** the login has no password. Code and Google
-sign-ins never set one. A password sign-up made straight through the Auth API might be
-auto-confirmed, or planted before the real customer first signs in. Either way, someone else
-would know its password. The browser never chooses which record to link.
-`signup.test.sql` covers each refusal.
+that only when the email is confirmed, which proves the person reading that inbox signed in.
+An earlier version also refused any login with a password, to stop one planted before the real
+customer's first sign-in; it turned out Supabase gives every code sign-up a random password, so
+that refused every new customer, and the owners accepted the narrow risk instead. The browser
+never chooses which record to link. `signup.test.sql` covers each case, with logins shaped like
+Supabase's real ones.
 
 ### No browser holds the customer list
 Searching happens in the database (`admin_search_customers()`): matching, filtering, sorting, and

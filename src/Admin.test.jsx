@@ -62,9 +62,9 @@ function renderAdmin({ customers = CUSTOMERS, ...overrides } = {}) {
     correctTransaction: vi.fn(async () => ({ ok: true })),
     fetchUserHistory: vi.fn(async () => ({ ok: true, transactions: [] })),
     updateWaterType: vi.fn(async () => ({ ok: true })),
-    setCustomerEmail: vi.fn(async () => ({ ok: true })),
+    setCustomerEmail: vi.fn(async () => ({ ok: true, welcomeEmailSent: true })),
     anonymizeCustomer: vi.fn(async () => ({ ok: true })),
-    addCustomer: vi.fn(async () => ({ ok: true, customerId: 1099 })),
+    addCustomer: vi.fn(async () => ({ ok: true, customerId: 1099, welcomeEmailSent: true })),
     biometricAvailable: false,
     biometryType: 0,
     biometricLockEnabled: false,
@@ -402,7 +402,20 @@ describe("Admin customer actions", () => {
     await user.click(save);
 
     expect(context.setCustomerEmail).toHaveBeenCalledWith("p-1051", "dana@example.com");
-    expect(document.getElementById("vh2o-admin-user-email-saved-1051")).toHaveTextContent(/sign in now with a code/i);
+    expect(document.getElementById("vh2o-admin-user-email-saved-1051")).toHaveTextContent("Saved. We emailed them how to sign in with a code.");
+  });
+
+  it("tells staff to explain sign-in in person when an imported customer's welcome email didn't go out", async () => {
+    const user = userEvent.setup();
+    renderAdmin({ setCustomerEmail: vi.fn(async () => ({ ok: true, welcomeEmailSent: false })) });
+    await openCustomer(user, "brooks", 1051, { details: true });
+
+    await user.type(document.getElementById("vh2o-admin-user-email-input-1051"), "dana@example.com");
+    await user.click(document.getElementById("vh2o-admin-user-email-save-btn-1051"));
+
+    expect(document.getElementById("vh2o-admin-user-email-saved-1051")).toHaveTextContent(
+      "Saved, but the welcome email didn't go out. Tell them to sign in at varietyh2o.com with this email.",
+    );
   });
 
   it("offers no email field for a customer who already has a login", async () => {
@@ -441,6 +454,48 @@ describe("Admin customer actions", () => {
     expect(context.addCustomer).toHaveBeenCalledWith("Gus New", "gus@example.com");
     expect(document.getElementById("vh2o-admin-add-customer-form")).not.toBeInTheDocument();
     expect(document.getElementById("vh2o-admin-user-search-input")).toHaveValue("1099");
+  });
+
+  // The new customer's card says whether the welcome email (ROADMAP item W) went out.
+  const GUS = customer({ id: 1099, name: "Gus New", email: "gus@example.com" });
+  async function addGus(user) {
+    await openHome(user);
+    await user.click(document.getElementById("vh2o-admin-add-customer-btn"));
+    await user.type(screen.getByLabelText("Name"), "Gus New");
+    await user.type(screen.getByLabelText(/^Email/), "gus@example.com");
+    await user.click(document.getElementById("vh2o-admin-add-customer-submit"));
+  }
+
+  it("tells staff the new customer was emailed how to sign in", async () => {
+    setWindow(1440, 900);
+    const user = userEvent.setup();
+    renderAdmin({ customers: [...CUSTOMERS, GUS] });
+    await addGus(user);
+
+    expect(await findById("vh2o-admin-add-customer-notice")).toHaveTextContent("Added Gus New. We emailed gus@example.com how to sign in.");
+  });
+
+  it("tells staff to explain sign-in in person when the welcome email didn't go out", async () => {
+    setWindow(390, 844);
+    const user = userEvent.setup();
+    renderAdmin({
+      customers: [...CUSTOMERS, GUS],
+      addCustomer: vi.fn(async () => ({ ok: true, customerId: 1099, welcomeEmailSent: false })),
+    });
+    await addGus(user);
+
+    // On a phone the card replaces the list, so the notice sits on the card.
+    expect(await findById("vh2o-admin-add-customer-notice")).toHaveTextContent(
+      "Added Gus New, but the welcome email didn't go out. Tell them to sign in at varietyh2o.com with gus@example.com.",
+    );
+
+    // Another customer's card doesn't carry it.
+    await user.click(document.getElementById("vh2o-admin-back-btn"));
+    await user.clear(document.getElementById("vh2o-admin-user-search-input"));
+    await user.type(document.getElementById("vh2o-admin-user-search-input"), "Alex");
+    await user.click(await findById("vh2o-admin-customer-row-1042"));
+    await findById("vh2o-admin-customer-detail");
+    expect(document.getElementById("vh2o-admin-add-customer-notice")).not.toBeInTheDocument();
   });
 
   it("keeps the Add customer form open with the server's error", async () => {

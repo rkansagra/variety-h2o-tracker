@@ -49,3 +49,5 @@ client_secret_*.json
 
 # Assistant eval results (answers from the model; regenerated each run)
 supabase/evals/results/
+# Supabase CLI state (linked project, CLI version); local to each machine
+supabase/.temp/
