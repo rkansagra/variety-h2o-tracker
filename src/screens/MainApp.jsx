@@ -1,10 +1,11 @@
-import { Suspense, lazy, useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import { Capacitor } from "@capacitor/core";
 import { House, IceCreamCone, MapPin, MessageSquareText, Settings, Store, Users } from "lucide-react";
 import { useUser } from "../userContext";
 import { ICON_SIZE, buttonProps, useSizeClass } from "../lib/ui";
 import { initialsFor } from "../lib/format";
+import { lazyScreen } from "../lib/lazyScreen";
 import { styles, css } from "../styles";
 import BiometricLockScreen from "./BiometricLockScreen";
 import TrackerTab from "./tabs/TrackerTab";
@@ -16,13 +17,13 @@ import BrandLogo from "../components/BrandLogo";
 const loadAdminPanel = () => import("../admin/AdminPanel");
 const loadMenuEditor = () => import("../admin/MenuEditor");
 const loadAssistantPanel = () => import("../admin/AssistantPanel");
-const HistoryScreen = lazy(() => import("./HistoryScreen"));
-const RecapScreen = lazy(() => import("./RecapScreen"));
-const LocationTab = lazy(() => import("./tabs/LocationTab"));
-const SettingsTab = lazy(() => import("./tabs/SettingsTab"));
-const AdminPanel = lazy(loadAdminPanel);
-const MenuEditor = lazy(loadMenuEditor);
-const AssistantPanel = lazy(loadAssistantPanel);
+const HistoryScreen = lazyScreen(() => import("./HistoryScreen"));
+const RecapScreen = lazyScreen(() => import("./RecapScreen"));
+const LocationTab = lazyScreen(() => import("./tabs/LocationTab"));
+const SettingsTab = lazyScreen(() => import("./tabs/SettingsTab"));
+const AdminPanel = lazyScreen(loadAdminPanel);
+const MenuEditor = lazyScreen(loadMenuEditor);
+const AssistantPanel = lazyScreen(loadAssistantPanel);
 
 // Shown for the moment a section's code is loading.
 function SectionLoading() {

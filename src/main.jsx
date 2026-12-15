@@ -19,7 +19,8 @@ initErrorReporting({ platform: Capacitor.getPlatform(), release: import.meta.env
 
 // Sections load their code when first opened. If a deploy replaced those files while this page
 // was open, loading one fails: reload once to pick up the new version. The stored time stops a
-// reload loop if the files really are unreachable (offline, say).
+// reload loop if the files really are unreachable (offline, say). preventDefault() makes Vite
+// resolve the failed import with undefined, which lib/lazyScreen.js waits out until the reload.
 window.addEventListener('vite:preloadError', (event) => {
   try {
     const last = Number(sessionStorage.getItem('vh2o-chunk-reload') || 0)

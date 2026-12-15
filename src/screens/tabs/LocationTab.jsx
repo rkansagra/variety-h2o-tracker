@@ -63,8 +63,9 @@ export default function LocationTab() {
             <div style={styles.rewardName}>Hours</div>
             {store.hours.map(({ days, hours }, i) => (
               <div key={i} style={{ display: "flex", justifyContent: "space-between", gap: 12, fontSize: 15 }}>
-                <span style={{ color: "var(--vh2o-text-muted)" }}>{days}</span>
-                <span style={{ color: "var(--vh2o-text)", fontWeight: 700 }}>{hours}</span>
+                {/* Only the days label wraps; the hours stay on one line so "10am – 5pm" never splits. */}
+                <span style={{ color: "var(--vh2o-text-muted)", minWidth: 0 }}>{days}</span>
+                <span style={{ color: "var(--vh2o-text)", fontWeight: 700, whiteSpace: "nowrap", flexShrink: 0 }}>{hours}</span>
               </div>
             ))}
           </div>
