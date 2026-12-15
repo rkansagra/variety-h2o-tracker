@@ -5,38 +5,6 @@ what has shipped. Item letters and numbers are stable: code comments cite them (
 
 ## Next, in order
 
-### W. Welcome email for new customers
-Until now, adding a customer sent nothing: they learned about their account only if staff told
-them. With the real-customer pilot starting (week of 2026-12-14), adding a customer now emails
-them their customer number and how to sign in (varietyh2o.com/login, that email, the 6-digit
-code). Staff see on the new customer's card whether it went out; if it didn't, the customer is
-still added and staff explain sign-in in person.
-- **How:** the `welcome-email` Edge Function, called by the app after `admin_add_customer`
-  succeeds. It runs as the signed-in admin (no service-role key), reads the address from
-  `admin_get_customer()` rather than the request, and sends only to customers with no login yet,
-  through Resend's HTTP API with a per-customer idempotency key. Setup: `SUPABASE_SETUP.md`
-  section 8a. The privacy policy says customers get this email.
-- **Done 2026-12-14:** Resend key (`RESEND_API_KEY`, sending only), the Edge Function secret, and
-  the function deployed; the `link_my_profile()` fix below applied in the SQL editor; the Confirm
-  signup template switched to the code. On the PR #93 preview, a new test customer got the welcome
-  email, signed in with a 6-digit code, and linked.
-- **Deployed** to production 2026-12-14 (`6970f13`, PR #93). The `link_my_profile()` fix and the
-  docs below came after #93 merged (PR #94).
-- **Found while testing it (2026-12-14): no first-time customer could sign in with a code.**
-  `link_my_profile()` refused any login with a password, to stop one planted before a customer's
-  first sign-in, but Supabase gives every emailed-code sign-up a random password, so every new
-  customer landed on `/no-account` (Google sign-ins worked). The database test had modeled code
-  logins as password-less, so CI never saw it. The owners dropped the rule and accepted the narrow
-  risk (someone who knows a customer's email signs up first and can then see that one customer's
-  balance and history); a confirmed email is still required, so "Confirm email" must stay on.
-  Also found: the Auth **Confirm signup** template still sent a link, not the code.
-- **Imported customers too** (PR #95): saving an imported customer's email at the counter
-  (`admin_set_customer_email`) sends the same email, and the "Saved" line says whether it went
-  out. The duplicate-send key now covers the customer and the (hashed) address, so a corrected
-  typo still reaches the right inbox. The footer reads "added this address to your customer
-  account", which fits both. None of the 400 imported customers had an email yet (2026-12-14),
-  so there was nothing to send in bulk.
-
 ### 3. "Ask the ledger" assistant: eval suite
 The assistant is live (2026-10-16): owners ask plain-language questions about customers,
 balances, and visits, and get answers from the live data. The eval suite is built
@@ -139,6 +107,54 @@ FileProvider, and cancelling the share sheet shows no error.
 
 The app started as a React + Vite + Capacitor scaffold (2026-04-08) with placeholder data and an
 unsecured database.
+
+### iOS "Add to Home Screen" before sign-in (2026-12-14)
+The welcome email sends customers to varietyh2o.com/login, mostly on iPhones. An installed web app
+on iOS keeps its own storage, apart from Safari's, so signing in first in Safari meant signing in
+again (a second code) inside the installed app. Now an iPhone or iPad browser that hasn't
+installed the app sees "Add Variety H2O to your Home Screen" in place of the code form, with the
+Share > Add to Home Screen steps one tap away.
+- **Skippable** (owners' call): "Continue in the browser" shows the normal sign-in, for anyone who
+  can't (another app's built-in browser has no Add to Home Screen) or won't install. Nothing is
+  stored, so it's offered again on the next visit; Staff sign-in stays one tap away.
+- **Detected by feature, not user agent:** `navigator.standalone` exists only in iOS and iPadOS
+  browsers (true once installed), plus a touch screen to rule out a Mac. Android browsers, desktop
+  and the Android app never see it (`src/lib/install.js`, tested in `install.test.js`).
+- iOS has no install prompt a page can trigger, so the app can only explain the steps.
+
+### W. Welcome email for new and imported customers (2026-12-14)
+Until now, adding a customer sent nothing: they learned about their account only if staff told
+them. With the real-customer pilot starting (week of 2026-12-14), adding a customer now emails
+them their customer number and how to sign in (varietyh2o.com/login, that email, the 6-digit
+code). Staff see on the new customer's card whether it went out; if it didn't, the customer is
+still added and staff explain sign-in in person.
+- **How:** the `welcome-email` Edge Function, called by the app after `admin_add_customer`
+  succeeds. It runs as the signed-in admin (no service-role key), reads the address from
+  `admin_get_customer()` rather than the request, and sends only to customers with no login yet,
+  through Resend's HTTP API with a per-customer idempotency key. Setup: `SUPABASE_SETUP.md`
+  section 8a. The privacy policy says customers get this email.
+- **Done 2026-12-14:** Resend key (`RESEND_API_KEY`, sending only), the Edge Function secret, and
+  the function deployed; the `link_my_profile()` fix below applied in the SQL editor; the Confirm
+  signup template switched to the code. On the PR #93 preview, a new test customer got the welcome
+  email, signed in with a 6-digit code, and linked.
+- **Deployed** to production 2026-12-14: PR #93 (`6970f13`), then PR #95 (`d37f262`). The
+  `link_my_profile()` fix and its docs came after #93 merged (PR #94; database-only, applied
+  earlier the same day). Both paths were checked on production the same day: a new customer and an
+  imported one each got the email, and the staff screen said so.
+- **Found while testing it (2026-12-14): no first-time customer could sign in with a code.**
+  `link_my_profile()` refused any login with a password, to stop one planted before a customer's
+  first sign-in, but Supabase gives every emailed-code sign-up a random password, so every new
+  customer landed on `/no-account` (Google sign-ins worked). The database test had modeled code
+  logins as password-less, so CI never saw it. The owners dropped the rule and accepted the narrow
+  risk (someone who knows a customer's email signs up first and can then see that one customer's
+  balance and history); a confirmed email is still required, so "Confirm email" must stay on.
+  Also found: the Auth **Confirm signup** template still sent a link, not the code.
+- **Imported customers too** (PR #95): saving an imported customer's email at the counter
+  (`admin_set_customer_email`) sends the same email, and the "Saved" line says whether it went
+  out. The duplicate-send key now covers the customer and the (hashed) address, so a corrected
+  typo still reaches the right inbox. The footer reads "added this address to your customer
+  account", which fits both. None of the 400 imported customers had an email yet (2026-12-14),
+  so there was nothing to send in bulk.
 
 ### Android 1.1 (2026-11-27 to 11-28)
 The Play app had bundled the 1.0 web app since October, and 1.0 no longer worked against the

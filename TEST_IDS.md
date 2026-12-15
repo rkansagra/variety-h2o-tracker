@@ -24,6 +24,15 @@ The app uses a `vh2o-<screen>-<section>-<element>[-token]` naming convention, an
 - `vh2o-login-error`
 - `vh2o-login-notice` (e.g. "We sent a new code.")
 
+iPhone/iPad in the browser, before the code form (skippable; see `src/lib/install.js`):
+
+- `vh2o-login-install`
+- `vh2o-login-install-title`
+- `vh2o-login-install-show-steps-btn`
+- `vh2o-login-install-steps` (after "Show me how")
+- `vh2o-login-install-help` (after "Show me how")
+- `vh2o-login-install-skip-btn` ("Continue in the browser")
+
 Customer sign-in (emailed code), the default:
 
 - `vh2o-login-code-request-form`

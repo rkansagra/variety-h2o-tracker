@@ -5,6 +5,8 @@ import { useUser } from "../userContext";
 import { styles } from "../styles";
 import PrivacyPolicyLink from "../components/PrivacyPolicyLink";
 import BrandLogo from "../components/BrandLogo";
+import IosInstallPrompt from "../components/IosInstallPrompt";
+import { iosInstallState } from "../lib/install";
 
 const linkButtonStyle = styles.linkBtn;
 
@@ -23,6 +25,11 @@ export function Login() {
   const [confirmNewPassword, setConfirmNewPassword] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  // iPhone/iPad in the browser: offer Add to Home Screen before the code form (TODO item 10).
+  // Skipping lasts until the page is reloaded; nothing is stored.
+  const [offerInstall, setOfferInstall] = useState(
+    () => iosInstallState({ isNative: Capacitor.isNativePlatform() }) === "installable",
+  );
   const {
     currentUser,
     login,
@@ -140,7 +147,11 @@ export function Login() {
         <div id="vh2o-login-content" style={{ padding: "48px 24px 32px" }}>
           <BrandLogo id="vh2o-login-store-name" className="vh2o-auth-logo" />
 
-          {!showStaff && !codeSentTo && (
+          {!showStaff && !codeSentTo && offerInstall && (
+            <IosInstallPrompt onSkip={() => setOfferInstall(false)} />
+          )}
+
+          {!showStaff && !codeSentTo && !offerInstall && (
             <form id="vh2o-login-code-request-form" onSubmit={handleSendCode}>
               <h1 style={styles.pageTitle}>Sign in</h1>
               <p style={{ ...styles.pageSubtitle, fontSize: 15, margin: "6px 0 20px" }}>

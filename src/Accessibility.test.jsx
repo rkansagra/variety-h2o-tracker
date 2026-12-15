@@ -221,6 +221,20 @@ describe("Accessibility (axe) of the sign-in screens", () => {
     expect(await axeViolations()).toEqual([]);
   });
 
+  it("sign-in on an iPhone: add to Home Screen first, steps shown", async () => {
+    Object.defineProperty(navigator, "standalone", { configurable: true, value: false });
+    Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, value: 5 });
+    try {
+      const user = userEvent.setup();
+      renderAuth(<Login />, "/login");
+      await user.click(byId("vh2o-login-install-show-steps-btn"));
+      expect(await axeViolations()).toEqual([]);
+    } finally {
+      delete navigator.standalone;
+      delete navigator.maxTouchPoints;
+    }
+  });
+
   it("sign-in, waiting for the emailed code", async () => {
     const user = userEvent.setup();
     renderAuth(<Login />, "/login");

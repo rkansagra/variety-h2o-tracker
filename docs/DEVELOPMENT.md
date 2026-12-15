@@ -68,6 +68,7 @@ Android builds happen locally: they need the Android SDK and the release key
   last copy for offline use, and saves the admin's edits. The starting data is
   `supabase/seed/menu.sql` (real business data from the POS catalog).
 - `src/lib/`: pure helpers and hooks: customer mapping, layout size classes (`useSizeClass()`),
+  whether to offer iOS "Add to Home Screen" (`install.js`),
   formatting, menu mapping and editor parsing (`menu.js`), URLs, and `supabaseClient.js`.
 - `src/styles.js` and `src/index.css`: shared inline style objects, design tokens
   (`--vh2o-*`), and size-class layout rules.

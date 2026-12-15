@@ -1,4 +1,4 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Routes, Route } from "react-router-dom";
@@ -49,6 +49,73 @@ function renderLogin(contextOverrides = {}, initialEntry = "/login") {
 async function openStaffSignIn(user) {
   await user.click(document.getElementById("vh2o-login-staff-link"));
 }
+
+// Pretends to be Safari on an iPhone (navigator.standalone exists only on iOS), not yet installed.
+function pretendIphone() {
+  Object.defineProperty(navigator, "standalone", { configurable: true, value: false });
+  Object.defineProperty(navigator, "maxTouchPoints", { configurable: true, value: 5 });
+}
+
+describe("Login / iPhone: add to Home Screen first", () => {
+  afterEach(() => {
+    delete navigator.standalone;
+    delete navigator.maxTouchPoints;
+  });
+
+  it("offers Add to Home Screen instead of the code form, with the steps one tap away", async () => {
+    pretendIphone();
+    const user = userEvent.setup();
+    renderLogin();
+
+    expect(screen.getByRole("heading", { name: "Add Variety H2O to your Home Screen" })).toBeInTheDocument();
+    expect(document.getElementById("vh2o-login-code-request-form")).not.toBeInTheDocument();
+    expect(document.getElementById("vh2o-login-install-steps")).not.toBeInTheDocument();
+
+    await user.click(document.getElementById("vh2o-login-install-show-steps-btn"));
+    const steps = document.getElementById("vh2o-login-install-steps");
+    expect(steps).toHaveTextContent("Tap the Share button");
+    expect(steps).toHaveTextContent("Add to Home Screen");
+    expect(steps).toHaveTextContent("sign in there");
+    expect(document.getElementById("vh2o-login-install-help")).toHaveTextContent("open varietyh2o.com in Safari");
+  });
+
+  it("can be skipped, to sign in in the browser", async () => {
+    pretendIphone();
+    const user = userEvent.setup();
+    const context = renderLogin();
+
+    await user.click(document.getElementById("vh2o-login-install-skip-btn"));
+    expect(document.getElementById("vh2o-login-install")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("Email"), "maria@example.com");
+    await user.click(document.getElementById("vh2o-login-send-code-btn"));
+    expect(context.sendSignInCode).toHaveBeenCalledWith("maria@example.com");
+  });
+
+  it("goes straight to sign-in once opened from the Home Screen", () => {
+    pretendIphone();
+    Object.defineProperty(navigator, "standalone", { configurable: true, value: true });
+    renderLogin();
+
+    expect(document.getElementById("vh2o-login-install")).not.toBeInTheDocument();
+    expect(document.getElementById("vh2o-login-code-request-form")).toBeInTheDocument();
+  });
+
+  it("keeps Staff sign-in one tap away", async () => {
+    pretendIphone();
+    const user = userEvent.setup();
+    renderLogin();
+
+    await openStaffSignIn(user);
+    expect(document.getElementById("vh2o-login-staff-form")).toBeInTheDocument();
+    expect(document.getElementById("vh2o-login-install")).not.toBeInTheDocument();
+  });
+
+  it("isn't offered anywhere but iOS", () => {
+    renderLogin();
+    expect(document.getElementById("vh2o-login-install")).not.toBeInTheDocument();
+    expect(document.getElementById("vh2o-login-code-request-form")).toBeInTheDocument();
+  });
+});
 
 describe("Login / customers: emailed code", () => {
   it("links to the privacy policy (a Google Play requirement) in a new tab", () => {
