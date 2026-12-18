@@ -42,6 +42,27 @@ alter table public.profiles add column if not exists last_transaction_at timesta
 -- transactions (see /delete-account/).
 alter table public.profiles add column if not exists anonymized_at timestamptz;
 alter table public.profiles add column if not exists test_account boolean not null default false;
+-- Linked accounts: one customer with several customer numbers, usually one per water type
+-- (e.g. #2101 Purified and #2102 Remineralized). Each keeps its own number, balance, and ledger; the
+-- linked ones point at the main account, which holds the email and the login, so one sign-in
+-- reaches them all (my_profile_ids()). Set only by admin_link_customer()/admin_unlink_customer().
+-- No chains: the main account is never itself linked (profiles_check_link()).
+alter table public.profiles add column if not exists primary_profile_id uuid;
+alter table public.profiles drop constraint if exists profiles_primary_profile_id_fkey;
+alter table public.profiles add constraint profiles_primary_profile_id_fkey
+  foreign key (primary_profile_id) references public.profiles (id);
+alter table public.profiles drop constraint if exists profiles_linked_account_check;
+alter table public.profiles add constraint profiles_linked_account_check check (
+  primary_profile_id is null
+  or (primary_profile_id <> id and email is null and auth_user_id is null and role = 'user')
+);
+create index if not exists profiles_primary_profile_id_idx on public.profiles (primary_profile_id)
+  where primary_profile_id is not null;
+-- A name fix the customer asked for (imported names have typos). Nothing shows it to anyone but
+-- the customer and staff until staff approve it, so a joke name never reaches the counter screen
+-- (request_my_name_change(), admin_review_name_request()).
+alter table public.profiles add column if not exists requested_name text;
+alter table public.profiles add column if not exists name_requested_at timestamptz;
 
 -- member_since is a date (ROADMAP item C); null means unknown, which the app hides. Earlier
 -- versions stored free text ("N/A" or a browser-formatted date): anything that isn't an ISO date
@@ -137,6 +158,36 @@ before update on public.profiles
 for each row
 execute function public.set_profiles_updated_at();
 
+-- Keeps linked accounts one level deep, whatever writes them (the admin functions or the SQL
+-- editor): a linked account's main account is a customer that isn't itself linked, and an account
+-- that others are linked to can't be linked in turn.
+create or replace function public.profiles_check_link()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if new.primary_profile_id is not null then
+    if exists (
+      select 1 from public.profiles m
+      where m.id = new.primary_profile_id and (m.primary_profile_id is not null or m.role <> 'user')
+    ) then
+      raise exception 'A linked account''s main account must be a customer that isn''t linked itself';
+    end if;
+    if exists (select 1 from public.profiles l where l.primary_profile_id = new.id) then
+      raise exception 'Accounts are linked to this one, so it can''t be linked to another';
+    end if;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_profiles_check_link on public.profiles;
+create trigger trg_profiles_check_link
+before insert or update of primary_profile_id on public.profiles
+for each row
+execute function public.profiles_check_link();
+
 -- Only ever answers for the caller: is_admin(<someone else's id>) is false, so a signed-in
 -- customer can't probe which accounts are admins. Every caller in this file passes auth.uid().
 -- coalesce() matters: with no session, `uid = auth.uid()` is NULL, and `if not NULL` would
@@ -156,10 +207,30 @@ as $$
   );
 $$;
 
+-- The customer records the signed-in login can read: its own, plus any accounts linked to it.
+-- An admin's is just their own (the admin reads everything through is_admin() instead).
+create or replace function public.my_profile_ids()
+returns setof uuid
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select p.id from public.profiles p where p.auth_user_id = auth.uid()
+  union all
+  select l.id
+  from public.profiles l
+  join public.profiles m on m.id = l.primary_profile_id
+  where m.auth_user_id = auth.uid() and m.role = 'user';
+$$;
+
+revoke execute on function public.my_profile_ids() from public, anon;
+grant execute on function public.my_profile_ids() to authenticated;
+
 alter table public.profiles enable row level security;
 alter table public.gallon_transactions enable row level security;
 
--- Profiles: users can read self, admins can read/manage all.
+-- Profiles: users can read self (and the accounts linked to it), admins can read/manage all.
 -- Note: there is no self-update policy. No field on profiles (especially gallons) is
 -- editable by the row owner. All balance changes must go through admin_adjust_gallons().
 -- auth.uid() is wrapped in (select ...) so Postgres evaluates it once per query instead
@@ -169,7 +240,10 @@ create policy "profiles_select"
 on public.profiles
 for select
 to authenticated
-using (auth_user_id = (select auth.uid()) or public.is_admin((select auth.uid())));
+using (
+  id in (select public.my_profile_ids())
+  or public.is_admin((select auth.uid()))
+);
 
 drop policy if exists "profiles_insert_admin" on public.profiles;
 create policy "profiles_insert_admin"
@@ -197,11 +271,7 @@ for select
 to authenticated
 using (
   public.is_admin((select auth.uid()))
-  or exists (
-    select 1
-    from public.profiles p
-    where p.id = user_profile_id and p.auth_user_id = (select auth.uid())
-  )
+  or user_profile_id in (select public.my_profile_ids())
 );
 
 drop policy if exists "transactions_insert_admin" on public.gallon_transactions;
@@ -512,6 +582,10 @@ begin
   if target.auth_user_id is not null then
     raise exception 'This customer already has a login; their email comes from it';
   end if;
+  if target.primary_profile_id is not null then
+    raise exception 'This account is linked to #%, which holds the sign-in email',
+      (select m.legacy_id from public.profiles m where m.id = target.primary_profile_id);
+  end if;
 
   clean_email := public.normalize_customer_email(p_email);
   if clean_email is null then
@@ -534,6 +608,261 @@ $$;
 
 revoke all on function public.admin_set_customer_email(uuid, text) from public, anon;
 grant execute on function public.admin_set_customer_email(uuid, text) to authenticated;
+
+-- Admin-only: links another of a customer's accounts (by customer number) to their main account,
+-- so the main account's login also shows it. Each keeps its own number, balance, and history.
+-- The linked account can't have its own email or login (the main account's is used), can't be a
+-- main account itself, and must be a current customer, as must the main account.
+create or replace function public.admin_link_customer(p_primary_profile_id uuid, p_linked_legacy_id integer)
+returns public.profiles
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  main_account public.profiles;
+  target public.profiles;
+  updated_profile public.profiles;
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'Only admins can link accounts';
+  end if;
+
+  select * into main_account from public.profiles where id = p_primary_profile_id for update;
+  if not found or main_account.role <> 'user' then
+    raise exception 'Customer profile not found';
+  end if;
+  if main_account.anonymized_at is not null then
+    raise exception 'This customer''s data was deleted';
+  end if;
+  if main_account.primary_profile_id is not null then
+    raise exception 'This account is itself linked to #%; link accounts from there',
+      (select m.legacy_id from public.profiles m where m.id = main_account.primary_profile_id);
+  end if;
+
+  select * into target from public.profiles where legacy_id = p_linked_legacy_id for update;
+  if not found or target.role <> 'user' then
+    raise exception 'No customer #%', p_linked_legacy_id;
+  end if;
+  if target.id = main_account.id then
+    raise exception 'That''s this same account';
+  end if;
+  if target.anonymized_at is not null then
+    raise exception 'Customer #%''s data was deleted', target.legacy_id;
+  end if;
+  if target.primary_profile_id = main_account.id then
+    raise exception '#% is already linked to this account', target.legacy_id;
+  end if;
+  if target.primary_profile_id is not null then
+    raise exception '#% is already linked to #%; unlink it there first', target.legacy_id,
+      (select m.legacy_id from public.profiles m where m.id = target.primary_profile_id);
+  end if;
+  if exists (select 1 from public.profiles l where l.primary_profile_id = target.id) then
+    raise exception 'Other accounts are linked to #%; link this one to #% instead', target.legacy_id, target.legacy_id;
+  end if;
+  if target.auth_user_id is not null then
+    raise exception '#% has its own login, so it can''t be linked', target.legacy_id;
+  end if;
+  if target.email is not null then
+    raise exception '#% has its own email (%); only an account with no email can be linked', target.legacy_id, target.email;
+  end if;
+
+  update public.profiles
+  set primary_profile_id = main_account.id
+  where id = target.id
+  returning * into updated_profile;
+
+  return updated_profile;
+end;
+$$;
+
+-- Admin-only: unlinks an account (by customer number) from its main account. It keeps its number, balance, and
+-- history, and has no email or login again until staff save one.
+create or replace function public.admin_unlink_customer(p_legacy_id integer)
+returns public.profiles
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  updated_profile public.profiles;
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'Only admins can unlink accounts';
+  end if;
+
+  update public.profiles
+  set primary_profile_id = null
+  where legacy_id = p_legacy_id and role = 'user' and primary_profile_id is not null
+  returning * into updated_profile;
+
+  if not found then
+    raise exception 'This account isn''t linked';
+  end if;
+  return updated_profile;
+end;
+$$;
+
+revoke all on function public.admin_link_customer(uuid, integer) from public, anon;
+grant execute on function public.admin_link_customer(uuid, integer) to authenticated;
+revoke all on function public.admin_unlink_customer(integer) from public, anon;
+grant execute on function public.admin_unlink_customer(integer) to authenticated;
+
+-- Names: staff edit them directly; customers ask for a fix, which staff approve or reject.
+-- Shared by the three functions below: trimmed, single-spaced, 2 to 80 characters.
+create or replace function public.normalize_customer_name(p_name text)
+returns text
+language plpgsql
+immutable
+set search_path = public
+as $$
+declare
+  clean text := nullif(regexp_replace(trim(coalesce(p_name, '')), '\s+', ' ', 'g'), '');
+begin
+  if clean is null or length(clean) < 2 then
+    raise exception 'Enter a name';
+  end if;
+  if length(clean) > 80 then
+    raise exception 'Keep the name to 80 characters';
+  end if;
+  return clean;
+end;
+$$;
+
+revoke all on function public.normalize_customer_name(text) from public, anon, authenticated;
+
+-- Admin-only: renames one customer record, and clears any pending request on it.
+create or replace function public.admin_set_customer_name(target_profile_id uuid, p_name text)
+returns public.profiles
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  updated_profile public.profiles;
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'Only admins can rename customers';
+  end if;
+
+  update public.profiles
+  set name = public.normalize_customer_name(p_name),
+      requested_name = null,
+      name_requested_at = null
+  where id = target_profile_id and role = 'user' and anonymized_at is null
+  returning * into updated_profile;
+
+  if not found then
+    raise exception 'Customer profile not found';
+  end if;
+  return updated_profile;
+end;
+$$;
+
+-- Any signed-in customer: asks staff to change the name on their record (their main account,
+-- if they have linked accounts). A blank name cancels the request. Asking again replaces it.
+create or replace function public.request_my_name_change(p_name text)
+returns public.profiles
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  me public.profiles;
+  clean text;
+begin
+  select * into me from public.profiles
+  where auth_user_id = auth.uid() and role = 'user' and anonymized_at is null
+  for update;
+  if not found then
+    raise exception 'No customer record for this login';
+  end if;
+
+  if nullif(trim(coalesce(p_name, '')), '') is null then
+    update public.profiles set requested_name = null, name_requested_at = null
+    where id = me.id returning * into me;
+    return me;
+  end if;
+
+  clean := public.normalize_customer_name(p_name);
+  if clean = me.name then
+    raise exception 'That''s already your name';
+  end if;
+
+  update public.profiles set requested_name = clean, name_requested_at = now()
+  where id = me.id returning * into me;
+  return me;
+end;
+$$;
+
+-- Admin-only: approves (the requested name replaces the name on the record and on any accounts
+-- linked to it) or rejects a customer's request. Either way the request is cleared.
+create or replace function public.admin_review_name_request(target_profile_id uuid, p_approve boolean)
+returns public.profiles
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  target public.profiles;
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'Only admins can review name requests';
+  end if;
+
+  select * into target from public.profiles
+  where id = target_profile_id and role = 'user'
+  for update;
+  if not found or target.requested_name is null then
+    raise exception 'No name request to review';
+  end if;
+
+  if coalesce(p_approve, false) then
+    update public.profiles set name = target.requested_name
+    where (id = target.id or primary_profile_id = target.id) and anonymized_at is null;
+  end if;
+
+  update public.profiles set requested_name = null, name_requested_at = null
+  where id = target.id
+  returning * into target;
+  return target;
+end;
+$$;
+
+-- Admin-only: every pending name request, oldest first, for the counter screen.
+create or replace function public.admin_name_requests()
+returns table (
+  id uuid,
+  legacy_id integer,
+  name text,
+  requested_name text,
+  name_requested_at timestamptz
+)
+language plpgsql
+stable
+set search_path = public
+as $$
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'Only admins can review name requests';
+  end if;
+
+  return query
+  select p.id, p.legacy_id, p.name, p.requested_name, p.name_requested_at
+  from public.profiles p
+  where p.role = 'user' and p.requested_name is not null and p.anonymized_at is null
+  order by p.name_requested_at, p.legacy_id;
+end;
+$$;
+
+revoke all on function public.admin_set_customer_name(uuid, text) from public, anon;
+grant execute on function public.admin_set_customer_name(uuid, text) to authenticated;
+revoke all on function public.request_my_name_change(text) from public, anon;
+grant execute on function public.request_my_name_change(text) to authenticated;
+revoke all on function public.admin_review_name_request(uuid, boolean) from public, anon;
+grant execute on function public.admin_review_name_request(uuid, boolean) to authenticated;
+revoke all on function public.admin_name_requests() from public, anon;
+grant execute on function public.admin_name_requests() to authenticated;
 
 -- Any signed-in user: returns the caller's customer record, linking it first if this is their
 -- first sign-in. Links the one unlinked customer record whose email matches the login's email,
@@ -643,6 +972,15 @@ begin
     raise exception 'This customer''s data was already deleted';
   end if;
 
+  -- A deletion request covers the customer, so delete their linked accounts' data first (each on
+  -- its own card), or unlink the ones that aren't theirs. A linked account's own deletion just
+  -- unlinks it below.
+  if exists (select 1 from public.profiles l where l.primary_profile_id = target.id) then
+    raise exception 'Accounts % are linked to this one. Delete or unlink those first.',
+      (select string_agg('#' || l.legacy_id, ', ' order by l.legacy_id)
+       from public.profiles l where l.primary_profile_id = target.id);
+  end if;
+
   if target.gallons > 0 then
     insert into public.gallon_transactions (
       user_profile_id, actor_profile_id, amount, previous_balance, new_balance, note, kind
@@ -657,6 +995,9 @@ begin
       auth_user_id = null,
       water_type = null,
       gallons = 0,
+      primary_profile_id = null,
+      requested_name = null,
+      name_requested_at = null,
       anonymized_at = now()
   where id = target.id
   returning * into updated_profile;
@@ -695,6 +1036,8 @@ returns table (
   member_since date,
   last_transaction_at timestamptz,
   anonymized_at timestamptz,
+  linked_to integer,
+  linked_accounts integer[],
   total_matches bigint
 )
 language plpgsql
@@ -736,6 +1079,8 @@ begin
     p.member_since,
     p.last_transaction_at,
     p.anonymized_at,
+    (select m.legacy_id from public.profiles m where m.id = p.primary_profile_id),
+    array(select l.legacy_id from public.profiles l where l.primary_profile_id = p.id order by l.legacy_id),
     count(*) over ()
   from public.profiles p
   where p.role = 'user'
@@ -747,7 +1092,8 @@ begin
     and case p_filter
       when 'active' then p.last_transaction_at >= now() - interval '60 days'
       when 'inactive' then p.last_transaction_at is null or p.last_transaction_at < now() - interval '60 days'
-      when 'nologin' then p.auth_user_id is null and p.anonymized_at is null
+      -- A linked account signs in through its main account's login.
+      when 'nologin' then p.auth_user_id is null and p.anonymized_at is null and p.primary_profile_id is null
       else true
     end
   order by
@@ -772,7 +1118,10 @@ returns table (
   has_login boolean,
   member_since date,
   last_transaction_at timestamptz,
-  anonymized_at timestamptz
+  anonymized_at timestamptz,
+  linked_to integer,
+  linked_accounts integer[],
+  requested_name text
 )
 language plpgsql
 stable
@@ -786,7 +1135,10 @@ begin
   return query
   select
     p.id, p.legacy_id, p.name, p.email, p.gallons, p.water_type,
-    p.auth_user_id is not null, p.member_since, p.last_transaction_at, p.anonymized_at
+    p.auth_user_id is not null, p.member_since, p.last_transaction_at, p.anonymized_at,
+    (select m.legacy_id from public.profiles m where m.id = p.primary_profile_id),
+    array(select l.legacy_id from public.profiles l where l.primary_profile_id = p.id order by l.legacy_id),
+    p.requested_name
   from public.profiles p
   where p.role = 'user' and p.legacy_id = p_legacy_id;
 end;
@@ -1316,8 +1668,8 @@ grant execute on function public.assistant_customer_history(integer, integer) to
 -- year (the app asks for the quarter just ended; the name predates that and stays, since renaming
 -- a live function needs a migration). Read-only (STABLE) and
 -- SECURITY INVOKER, so RLS still applies. RLS alone isn't enough, though: the admin can read every
--- row, so the function also limits itself to the caller's own customer record. An admin, or a login
--- with no customer record, gets one row of zeros.
+-- row, so the function also limits itself to the caller's own customer record and the accounts
+-- linked to it. An admin, or a login with no customer record, gets one row of zeros.
 -- Counts the same way as the assistant_* functions above: a visit is one store-local (Tucson) day
 -- with a purchase or fill that wasn't later corrected, and a corrected fill doesn't count toward
 -- gallons filled. Bottles avoided assumes standard 16.9 oz bottles: 128 oz a gallon, rounded down.
@@ -1343,10 +1695,11 @@ begin
     raise exception 'range must be at most 366 days';
   end if;
   return query
+  -- The caller's own record and any linked accounts: the recap covers the customer.
   with me as (
     select p.id, p.member_since
     from public.profiles p
-    where p.auth_user_id = auth.uid() and p.role = 'user'
+    where p.id in (select public.my_profile_ids()) and p.role = 'user'
   ),
   entries as (
     select (t.created_at at time zone 'America/Phoenix')::date as d, t.amount
@@ -1374,7 +1727,7 @@ begin
      limit 1),
     (select min(days.d) from days),
     (select max(days.d) from days),
-    (select me.member_since from me)
+    (select min(me.member_since) from me)
   from filled;
 end;
 $$;

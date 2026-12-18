@@ -66,6 +66,7 @@ describe("mapProfileToUser", () => {
       water_type: "purified",
       last_transaction_at: "2026-01-01T00:00:00Z",
       anonymized_at: "2026-02-01T00:00:00Z",
+      requested_name: "Jane Doe",
     };
 
     expect(mapProfileToUser(profile)).toEqual({
@@ -81,6 +82,7 @@ describe("mapProfileToUser", () => {
       waterType: "purified",
       lastTransactionAt: "2026-01-01T00:00:00Z",
       anonymizedAt: "2026-02-01T00:00:00Z",
+      requestedName: "Jane Doe",
     });
   });
 

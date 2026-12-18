@@ -291,7 +291,8 @@ describe("UserProvider / admin actions", () => {
     state.rpcResults.admin_search_customers = (args) => ({
       data: [{
         id: "p-42", legacy_id: 42, name: "Dana", email: null, gallons: 100, water_type: "alkaline",
-        has_login: false, member_since: null, last_transaction_at: null, anonymized_at: null, total_matches: 7,
+        has_login: false, member_since: null, last_transaction_at: null, anonymized_at: null,
+        linked_to: null, linked_accounts: [43], total_matches: 7,
       }],
       error: null,
       args,
@@ -310,6 +311,7 @@ describe("UserProvider / admin actions", () => {
       customers: [{
         id: 42, profileId: "p-42", name: "Dana", email: null, gallons: 100, waterType: "alkaline",
         hasLogin: false, memberSince: null, lastTransactionAt: null, anonymizedAt: null,
+        linkedTo: null, linkedAccounts: [43], requestedName: null,
       }],
     });
   });
@@ -625,5 +627,127 @@ describe("UserProvider / quarterly recap stats (ROADMAP item Q)", () => {
       result = await getCtx().fetchMyRecapStats({ start: "2026-01-01", end: "2027-12-31" });
     });
     expect(result).toEqual({ ok: false, message: "range must be at most 366 days" });
+  });
+});
+
+describe("UserProvider / linked accounts (one customer, several numbers)", () => {
+  const MAIN = { id: "p-2101", auth_user_id: "auth-2101", email: "sam@example.com", role: "user", gallons: 10, name: "Sam", legacy_id: 2101, water_type: "alkaline", primary_profile_id: null };
+  const LINKED = [
+    { id: "p-2102", auth_user_id: null, email: null, role: "user", gallons: 20, name: "Sam", legacy_id: 2102, water_type: "remineralized", primary_profile_id: "p-2101" },
+    { id: "p-2103", auth_user_id: null, email: null, role: "user", gallons: 30, name: "Sam", legacy_id: 2103, water_type: "purified", primary_profile_id: "p-2101" },
+  ];
+
+  async function renderAsSam() {
+    state.user = { id: "auth-2101", email: "sam@example.com" };
+    state.session = { user: state.user };
+    // The login's own record by auth_user_id; the linked ones by primary_profile_id.
+    state.responses.profiles = (chain) => (chain.some(([name, args]) => name === "eq" && args[0] === "primary_profile_id")
+      ? { data: LINKED, error: null }
+      : { data: [MAIN], error: null });
+    state.setRows("gallon_transactions", [
+      { id: 9, user_profile_id: "p-2103", amount: -5, previous_balance: 35, new_balance: 30, created_at: "2026-12-01T18:00:00Z", kind: "fill" },
+      { id: 8, user_profile_id: "p-2101", amount: -5, previous_balance: 15, new_balance: 10, created_at: "2026-11-30T18:00:00Z", kind: "fill" },
+    ]);
+    const { getCtx } = renderProvider();
+    await waitFor(() => expect(getCtx()?.currentUser?.accounts).toHaveLength(3));
+    return getCtx;
+  }
+
+  it("loads every linked account and their recent history together", async () => {
+    const getCtx = await renderAsSam();
+    const ctx = getCtx();
+    expect(ctx.currentUser.id).toBe(2101);
+    expect(ctx.currentUser.accounts.map((a) => [a.id, a.gallons, a.waterType])).toEqual([
+      [2101, 10, "alkaline"], [2102, 20, "remineralized"], [2103, 30, "purified"],
+    ]);
+    const historyRead = state.calls.find((c) => c.table === "gallon_transactions");
+    expect(historyRead.steps).toContainEqual(["in", "user_profile_id", ["p-2101", "p-2102", "p-2103"]]);
+    expect(ctx.notifications.map((n) => [n.id, n.userId])).toEqual([[9, 2103], [8, 2101]]);
+  });
+
+  it("reads one account's history, and refuses a number that isn't theirs", async () => {
+    const getCtx = await renderAsSam();
+    let one;
+    let other;
+    await act(async () => {
+      one = await getCtx().fetchMyHistory({ accountId: 2103 });
+      other = await getCtx().fetchMyHistory({ accountId: 999 });
+    });
+    expect(one.ok).toBe(true);
+    const read = state.calls.filter((c) => c.table === "gallon_transactions").at(-1);
+    expect(read.steps).toContainEqual(["eq", "user_profile_id", "p-2103"]);
+    expect(other).toEqual({ ok: false, message: "That account isn't yours" });
+  });
+
+  it("links and unlinks through the admin functions", async () => {
+    const getCtx = await renderAsSam();
+    state.rpcResults.admin_link_customer = { data: { id: "p-2102" }, error: null };
+    state.rpcResults.admin_unlink_customer = { data: null, error: { message: "This account isn't linked" } };
+    let linked;
+    let unlinked;
+    await act(async () => {
+      linked = await getCtx().linkCustomerAccount("p-2101", 2102);
+      unlinked = await getCtx().unlinkCustomerAccount(2102);
+    });
+    expect(sharedMock.client.rpc).toHaveBeenCalledWith("admin_link_customer", { p_primary_profile_id: "p-2101", p_linked_legacy_id: 2102 });
+    expect(sharedMock.client.rpc).toHaveBeenCalledWith("admin_unlink_customer", { p_legacy_id: 2102 });
+    expect(linked).toEqual({ ok: true });
+    expect(unlinked).toEqual({ ok: false, message: "This account isn't linked" });
+  });
+});
+
+describe("UserProvider / name fixes", () => {
+  const CUSTOMER = { id: "p-88", auth_user_id: "auth-88", email: "jo@example.com", role: "user", gallons: 5, name: "Jo Nmaes", legacy_id: 88, requested_name: null };
+
+  async function renderAsJo() {
+    state.user = { id: "auth-88", email: "jo@example.com" };
+    state.session = { user: state.user };
+    state.setRows("profiles", [CUSTOMER]);
+    state.setRows("gallon_transactions", []);
+    const { getCtx } = renderProvider();
+    await waitFor(() => expect(getCtx()?.currentUser?.profileId).toBe("p-88"));
+    return getCtx;
+  }
+
+  it("sends a customer's request and shows it as pending, without changing the name", async () => {
+    const getCtx = await renderAsJo();
+    state.rpcResults.request_my_name_change = (args) => ({ data: { ...CUSTOMER, requested_name: args.p_name.trim() }, error: null });
+    let result;
+    await act(async () => {
+      result = await getCtx().requestNameChange(" Jo Names ");
+    });
+    expect(sharedMock.client.rpc).toHaveBeenCalledWith("request_my_name_change", { p_name: " Jo Names " });
+    expect(result).toEqual({ ok: true, requestedName: "Jo Names" });
+    await waitFor(() => expect(getCtx().currentUser.requestedName).toBe("Jo Names"));
+    expect(getCtx().currentUser.name).toBe("Jo Nmaes");
+  });
+
+  it("passes the database's refusal through", async () => {
+    const getCtx = await renderAsJo();
+    state.rpcResults.request_my_name_change = { data: null, error: { message: "That's already your name" } };
+    let result;
+    await act(async () => {
+      result = await getCtx().requestNameChange("Jo Nmaes");
+    });
+    expect(result).toEqual({ ok: false, message: "That's already your name" });
+  });
+
+  it("admin: lists, reviews, and renames through the admin functions", async () => {
+    const getCtx = await renderAsJo();
+    state.rpcResults.admin_name_requests = {
+      data: [{ id: "p-88", legacy_id: 88, name: "Jo Nmaes", requested_name: "Jo Names", name_requested_at: "2026-12-18T19:00:00Z" }],
+      error: null,
+    };
+    let listed;
+    await act(async () => {
+      listed = await getCtx().fetchNameRequests();
+      await getCtx().reviewNameRequest("p-88", true);
+      await getCtx().setCustomerName("p-88", "Jo Names");
+    });
+    expect(listed.requests).toEqual([
+      { profileId: "p-88", customerId: 88, name: "Jo Nmaes", requestedName: "Jo Names", requestedAt: "2026-12-18T19:00:00Z" },
+    ]);
+    expect(sharedMock.client.rpc).toHaveBeenCalledWith("admin_review_name_request", { target_profile_id: "p-88", p_approve: true });
+    expect(sharedMock.client.rpc).toHaveBeenCalledWith("admin_set_customer_name", { target_profile_id: "p-88", p_name: "Jo Names" });
   });
 });

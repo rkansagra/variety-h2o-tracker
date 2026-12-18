@@ -127,7 +127,10 @@ top under the logo on the web (Netlify's badge covers the web's bottom-right cor
 - `vh2o-tracker-user-name` (the "Hi, <first name>" greeting)
 - `vh2o-tracker-member-since` (only when the join date is known)
 - `vh2o-tracker-water-type`
-- `vh2o-tracker-points-pill` (the balance card)
+- `vh2o-tracker-points-pill` (the balance card; one account only)
+- `vh2o-tracker-accounts` (a customer with linked accounts: one balance card per account instead)
+- `vh2o-tracker-account-card-<accountId>` / `vh2o-tracker-account-gallons-<accountId>`
+- `vh2o-tracker-account-history-btn-<accountId>` (opens `/history?account=<accountId>`)
 - `vh2o-tracker-history-title`
 - `vh2o-tracker-history` (customers: wraps the transaction rows / empty message)
 - `vh2o-tracker-history-empty`
@@ -147,6 +150,7 @@ Dynamic transaction rows, grouped by store-local day (`<day>` is `YYYY-MM-DD`):
 - `vh2o-tracker-notification-amount-<notifId>`
 - `vh2o-tracker-notification-time-<notifId>`
 - `vh2o-tracker-notification-note-<notifId>` (any entry with a staff note)
+- `vh2o-tracker-notification-account-<notifId>` (linked accounts only: which account the entry is on)
 
 ## History (`/history`, customers)
 
@@ -160,6 +164,9 @@ Dynamic transaction rows, grouped by store-local day (`<day>` is `YYYY-MM-DD`):
 - `vh2o-history-recap-link` (opens `/recap`; Jan/Apr/Jul/Oct only, 3+ visits last quarter)
 - `vh2o-history-entry-day-<day>`
 - `vh2o-history-entry-card-<id>` / `-icon-<id>` / `-amount-<id>` / `-time-<id>` / `-note-<id>`
+- `vh2o-history-entry-account-<id>` (linked accounts, all shown together: which account the entry is on)
+- `vh2o-history-accounts` (linked accounts only) with `vh2o-history-account-all` and
+  `vh2o-history-account-<accountId>` (`aria-pressed` on the one shown)
 
 ## Quarterly recap (`/recap`, customers, Jan/Apr/Jul/Oct only)
 
@@ -184,6 +191,10 @@ Admin sections switcher (above every admin page):
 - `vh2o-admin-manage-users`
 - `vh2o-admin-manage-users-title`
 - `vh2o-admin-active-summary`
+- `vh2o-admin-name-requests` / `vh2o-admin-name-requests-title` / `vh2o-admin-name-requests-error`
+  (only while customers have name fixes waiting)
+- `vh2o-admin-name-request-<customerId>`, `vh2o-admin-name-request-open-btn-<customerId>`,
+  `vh2o-admin-name-request-approve-btn-<customerId>`, `vh2o-admin-name-request-reject-btn-<customerId>`
 - `vh2o-admin-add-customer-btn`
 - `vh2o-admin-add-customer-form` (while adding)
 - `vh2o-admin-add-customer-name-input`
@@ -248,13 +259,24 @@ Counter (not shown for a deleted customer):
 Customer details (folded; `vh2o-admin-user-details-toggle-<userId>` has `aria-expanded`):
 
 - `vh2o-admin-user-details-<userId>` (only while open; holds everything below)
+- `vh2o-admin-user-name-edit-<userId>` (not for deleted customers), `vh2o-admin-user-name-form-<userId>`,
+  `-name-input-<userId>`, `-name-save-btn-<userId>`, `-name-error-<userId>`
+- `vh2o-admin-user-name-request-<userId>` / `-name-approve-btn-<userId>` / `-name-reject-btn-<userId>`
+  (only while the customer's name fix is waiting)
 - `vh2o-admin-user-water-type-select-<userId>`
-- `vh2o-admin-user-email-form-<userId>` (customers with no login yet, not deleted)
+- `vh2o-admin-user-email-form-<userId>` (customers with no login yet, not linked, not deleted)
 - `vh2o-admin-user-email-input-<userId>`
 - `vh2o-admin-user-email-save-btn-<userId>`
 - `vh2o-admin-user-email-saved-<userId>` (says whether the welcome email went out)
 - `vh2o-admin-user-email-error-<userId>`
 - `vh2o-admin-user-data-deleted-<userId>` (pill in the card header once a customer's data was deleted)
+- `vh2o-admin-user-linked-<userId>` (linked accounts; not for deleted customers)
+- `vh2o-admin-user-linked-to-btn-<userId>` / `vh2o-admin-user-unlink-self-btn-<userId>` (a linked
+  account: opens its main account / unlinks it)
+- `vh2o-admin-user-linked-row-<userId>-<linkedId>`, `vh2o-admin-user-linked-open-btn-<userId>-<linkedId>`,
+  `vh2o-admin-user-unlink-btn-<userId>-<linkedId>` (a main account's linked accounts)
+- `vh2o-admin-user-link-form-<userId>` / `-link-input-<userId>` / `-link-btn-<userId>` /
+  `-link-error-<userId>` (link another number; not on a linked account)
 - `vh2o-admin-user-delete-data-btn-<userId>`
 - `vh2o-admin-user-delete-data-confirm-<userId>`
 - `vh2o-admin-user-delete-data-input-<userId>`
@@ -390,6 +412,10 @@ Call sheet:
 - `vh2o-settings-title`
 - `vh2o-settings-login-btn`
 - `vh2o-settings-logout-btn`
+- `vh2o-settings-name` (customers only), `vh2o-settings-name-title`, `vh2o-settings-name-current`
+- `vh2o-settings-name-form` / `-name-input` / `-name-submit-btn` (no request waiting)
+- `vh2o-settings-name-pending` / `vh2o-settings-name-cancel-btn` (a request waiting)
+- `vh2o-settings-name-error`
 - `vh2o-settings-privacy-link`
 
 Biometric unlock (only rendered when the device reports biometry is available -- native only, never on web/PWA):

@@ -18,7 +18,8 @@ import AdminUserRow from "./AdminUserRow";
 export default function AdminPanel({ view, sizeClass }) {
   const {
     adjustGallons, fetchUserHistory, correctTransaction, updateWaterType, setCustomerEmail, anonymizeCustomer, addCustomer,
-    searchCustomers, getCustomer, fetchCustomerSummary,
+    linkCustomerAccount, unlinkCustomerAccount, setCustomerName, reviewNameRequest,
+    searchCustomers, getCustomer, fetchCustomerSummary, fetchNameRequests,
   } = useUser();
   const {
     searchQuery, setSearchQuery, adminFilter, setAdminFilter, adminSort, setAdminSort,
@@ -46,6 +47,10 @@ export default function AdminPanel({ view, sizeClass }) {
   // newer query.
   const [results, setResults] = useState({ key: "", customers: [], totalMatches: 0, error: "" });
   const [summary, setSummary] = useState(null); // { total, active }
+  // Customers waiting on a name fix they asked for (approved or rejected here).
+  const [nameRequests, setNameRequests] = useState([]);
+  const [nameReviewError, setNameReviewError] = useState("");
+  const [reviewingId, setReviewingId] = useState(null);
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   // Bumped after every successful edit, so the list, summary, and details panel re-fetch.
   const [dataVersion, setDataVersion] = useState(0);
@@ -87,6 +92,16 @@ export default function AdminPanel({ view, sizeClass }) {
   }, [dataVersion, fetchCustomerSummary]);
 
   useEffect(() => {
+    let cancelled = false;
+    fetchNameRequests().then((result) => {
+      if (!cancelled && result.ok) setNameRequests(result.requests);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [dataVersion, fetchNameRequests]);
+
+  useEffect(() => {
     if (selectedCustomerId == null) {
       return undefined;
     }
@@ -111,6 +126,18 @@ export default function AdminPanel({ view, sizeClass }) {
   const handleUndo = (transactionId) => thenRefresh(correctTransaction(transactionId, UNDO_NOTE));
   const handleUpdateWaterType = (user, waterType) => thenRefresh(updateWaterType(user.profileId, waterType));
   const handleSetEmail = (user, email) => thenRefresh(setCustomerEmail(user.profileId, email));
+  const handleSetName = (user, name) => thenRefresh(setCustomerName(user.profileId, name));
+  const handleReviewName = (profileId, approve) => thenRefresh(reviewNameRequest(profileId, approve));
+  const reviewFromList = async (request, approve) => {
+    setNameReviewError("");
+    setReviewingId(request.profileId);
+    const result = await handleReviewName(request.profileId, approve);
+    setReviewingId(null);
+    if (!result.ok) setNameReviewError(result.message || "Unable to update that request");
+  };
+  // Linked accounts: one customer's several numbers under one login.
+  const handleLinkAccount = (user, customerId) => thenRefresh(linkCustomerAccount(user.profileId, customerId));
+  const handleUnlinkAccount = (customerId) => thenRefresh(unlinkCustomerAccount(customerId));
 
   const cancelAddCustomer = () => {
     setIsAddingCustomer(false);
@@ -225,6 +252,40 @@ export default function AdminPanel({ view, sizeClass }) {
               <div id="vh2o-admin-active-summary" className="vh2o-admin-muted">
                 {summary ? `${summary.active} active / ${summary.total} total customers (${pct}%)` : "\u00a0"}
               </div>
+              {nameRequests.length > 0 && (
+                <section id="vh2o-admin-name-requests" aria-labelledby="vh2o-admin-name-requests-title"
+                  style={{ ...styles.card, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div id="vh2o-admin-name-requests-title" style={{ fontWeight: 800 }}>
+                    Name fixes to review ({nameRequests.length})
+                  </div>
+                  {nameRequests.map((request) => (
+                    <div key={request.profileId} id={`vh2o-admin-name-request-${request.customerId}`}
+                      style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+                      <button id={`vh2o-admin-name-request-open-btn-${request.customerId}`} type="button"
+                        onClick={() => navigate(`/admin/customers/${request.customerId}`)}
+                        style={{ ...styles.linkBtn, fontSize: 14 }}>
+                        #{request.customerId}
+                      </button>
+                      <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                        <span className="vh2o-admin-muted">{request.name}</span> → <strong>{request.requestedName}</strong>
+                      </span>
+                      <button id={`vh2o-admin-name-request-approve-btn-${request.customerId}`} type="button"
+                        disabled={reviewingId != null} onClick={() => reviewFromList(request, true)}
+                        style={{ ...styles.subtleBtn, color: "var(--vh2o-accent-soft)", opacity: reviewingId != null ? 0.6 : 1 }}>
+                        Approve
+                      </button>
+                      <button id={`vh2o-admin-name-request-reject-btn-${request.customerId}`} type="button"
+                        disabled={reviewingId != null} onClick={() => reviewFromList(request, false)}
+                        style={{ ...styles.subtleBtn, opacity: reviewingId != null ? 0.6 : 1 }}>
+                        Reject
+                      </button>
+                    </div>
+                  ))}
+                  {nameReviewError && (
+                    <p id="vh2o-admin-name-requests-error" role="alert" style={{ margin: 0, color: "var(--vh2o-danger)", fontSize: 12 }}>{nameReviewError}</p>
+                  )}
+                </section>
+              )}
               {isAddingCustomer ? (
                 <form id="vh2o-admin-add-customer-form" onSubmit={handleAddCustomer} className="vh2o-admin-add-customer">
                   <label htmlFor="vh2o-admin-add-customer-name-input" style={styles.fieldLabel}>Name</label>
@@ -324,12 +385,12 @@ export default function AdminPanel({ view, sizeClass }) {
                     >
                       <span className="vh2o-admin-row-name">{u.name} <span className="vh2o-admin-muted">#{u.id}</span></span>
                       <span className="vh2o-admin-row-gallons">{u.gallons.toLocaleString()} gal</span>
-                      <span className="vh2o-admin-row-email">{u.email || "No email yet"}</span>
+                      <span className="vh2o-admin-row-email">{u.linkedTo ? `Linked to #${u.linkedTo}` : u.email || "No email yet"}</span>
                       <span className="vh2o-admin-row-meta">
                         {WATER_TYPE_LABELS[u.waterType] || "No water type"}
                         {" · "}
-                        <span className={`vh2o-status-pill ${u.hasLogin ? (rowActive ? "is-active" : "is-inactive") : "is-nologin"}`}>
-                          {u.hasLogin ? (rowActive ? "Active" : "Inactive") : u.anonymizedAt ? "Deleted" : "No login"}
+                        <span className={`vh2o-status-pill ${u.hasLogin || u.linkedTo ? (rowActive ? "is-active" : "is-inactive") : "is-nologin"}`}>
+                          {u.hasLogin || u.linkedTo ? (rowActive ? "Active" : "Inactive") : u.anonymizedAt ? "Deleted" : "No login"}
                         </span>
                       </span>
                     </div>
@@ -369,6 +430,11 @@ export default function AdminPanel({ view, sizeClass }) {
                 onViewHistory={openHistory}
                 onUpdateWaterType={handleUpdateWaterType}
                 onSetEmail={handleSetEmail}
+                onLinkAccount={handleLinkAccount}
+                onSetName={handleSetName}
+                onReviewName={handleReviewName}
+                onUnlinkAccount={handleUnlinkAccount}
+                onOpenCustomer={(customerId) => navigate(`/admin/customers/${customerId}`)}
                 onAnonymize={handleAnonymizeCustomer}
               />
             </div>

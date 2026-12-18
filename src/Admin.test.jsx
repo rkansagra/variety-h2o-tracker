@@ -667,3 +667,122 @@ describe("Admin history: correcting a mistake", () => {
     expect(await findById("vh2o-admin-user-card-1202")).toHaveTextContent("Member since March 2024");
   });
 });
+
+describe("Admin linked accounts (one customer, several numbers)", () => {
+  const SAM = [
+    customer({ id: 2101, name: "Sam Ortega", email: "sam@example.com", hasLogin: true, waterType: "alkaline", linkedAccounts: [2102] }),
+    customer({ id: 2102, name: "Sam Ortega", waterType: "remineralized", linkedTo: 2101 }),
+    customer({ id: 2103, name: "Sam Ortega", waterType: "purified" }),
+  ];
+
+  async function openSam(user, id) {
+    await openHome(user);
+    await user.type(document.getElementById("vh2o-admin-user-search-input"), "ortega");
+    await user.click(await findById(`vh2o-admin-customer-row-${id}`));
+    await findById(`vh2o-admin-user-card-${id}`);
+    await user.click(document.getElementById(`vh2o-admin-user-details-toggle-${id}`));
+  }
+
+  it("links another number to the main account, and unlinks one", async () => {
+    const user = userEvent.setup();
+    const context = renderAdmin({
+      customers: SAM,
+      linkCustomerAccount: vi.fn(async () => ({ ok: true })),
+      unlinkCustomerAccount: vi.fn(async () => ({ ok: true })),
+    });
+    await openSam(user, 2101);
+
+    expect(document.getElementById("vh2o-admin-user-linked-row-2101-2102")).toBeInTheDocument();
+    await user.type(document.getElementById("vh2o-admin-user-link-input-2101"), "2103");
+    await user.click(document.getElementById("vh2o-admin-user-link-btn-2101"));
+    expect(context.linkCustomerAccount).toHaveBeenCalledWith("p-2101", 2103);
+    await waitFor(() => expect(document.getElementById("vh2o-admin-user-link-input-2101")).toHaveValue(""));
+
+    await user.click(document.getElementById("vh2o-admin-user-unlink-btn-2101-2102"));
+    expect(context.unlinkCustomerAccount).toHaveBeenCalledWith(2102);
+  });
+
+  it("shows the database's refusal", async () => {
+    const user = userEvent.setup();
+    renderAdmin({
+      customers: SAM,
+      linkCustomerAccount: vi.fn(async () => ({ ok: false, message: "#1042 has its own login, so it can't be linked" })),
+    });
+    await openSam(user, 2101);
+    await user.type(document.getElementById("vh2o-admin-user-link-input-2101"), "1042");
+    await user.click(document.getElementById("vh2o-admin-user-link-btn-2101"));
+    expect(await findById("vh2o-admin-user-link-error-2101")).toHaveTextContent("has its own login");
+  });
+
+  it("a linked account points to its main account instead of asking for an email", async () => {
+    const user = userEvent.setup();
+    renderAdmin({ customers: SAM });
+    await openSam(user, 2102);
+
+    const card = document.getElementById("vh2o-admin-user-card-2102");
+    expect(card).toHaveTextContent("Linked to #2101");
+    expect(card).not.toHaveTextContent("No login yet");
+    expect(document.getElementById("vh2o-admin-user-email-form-2102")).toBeNull();
+    expect(document.getElementById("vh2o-admin-user-link-form-2102")).toBeNull();
+
+    await user.click(document.getElementById("vh2o-admin-user-linked-to-btn-2102"));
+    await findById("vh2o-admin-user-card-2101");
+  });
+});
+
+describe("Admin name fixes", () => {
+  const PEOPLE = [
+    customer({ id: 2201, name: "Jo Nmaes", email: "jo@example.com", hasLogin: true, requestedName: "Jo Names" }),
+    customer({ id: 2202, name: "Pat Nmaes" }),
+  ];
+
+  it("lists pending requests on the counter screen and approves or rejects them", async () => {
+    const user = userEvent.setup();
+    const context = renderAdmin({ customers: PEOPLE, reviewNameRequest: vi.fn(async () => ({ ok: true })) });
+    await openHome(user);
+
+    const row = await findById("vh2o-admin-name-request-2201");
+    expect(row).toHaveTextContent("Jo Nmaes → Jo Names");
+    expect(document.getElementById("vh2o-admin-name-request-2202")).toBeNull();
+    await user.click(document.getElementById("vh2o-admin-name-request-approve-btn-2201"));
+    expect(context.reviewNameRequest).toHaveBeenCalledWith("p-2201", true);
+    await user.click(document.getElementById("vh2o-admin-name-request-reject-btn-2201"));
+    expect(context.reviewNameRequest).toHaveBeenLastCalledWith("p-2201", false);
+  });
+
+  it("shows no review list when nothing is pending", async () => {
+    const user = userEvent.setup();
+    renderAdmin({ customers: [PEOPLE[1]] });
+    await openHome(user);
+    expect(document.getElementById("vh2o-admin-name-requests")).toBeNull();
+  });
+
+  it("staff rename a customer from their details", async () => {
+    const user = userEvent.setup();
+    const context = renderAdmin({ customers: PEOPLE, setCustomerName: vi.fn(async () => ({ ok: true })) });
+    await openHome(user);
+    await user.type(document.getElementById("vh2o-admin-user-search-input"), "pat");
+    await user.click(await findById("vh2o-admin-customer-row-2202"));
+    await user.click(await findById("vh2o-admin-user-details-toggle-2202"));
+
+    const save = document.getElementById("vh2o-admin-user-name-save-btn-2202");
+    expect(save).toBeDisabled();
+    await user.clear(document.getElementById("vh2o-admin-user-name-input-2202"));
+    await user.type(document.getElementById("vh2o-admin-user-name-input-2202"), "Pat Names");
+    await user.click(save);
+    expect(context.setCustomerName).toHaveBeenCalledWith("p-2202", "Pat Names");
+  });
+
+  it("a customer's own request shows on their details, and a refusal is shown", async () => {
+    const user = userEvent.setup();
+    renderAdmin({ customers: PEOPLE, reviewNameRequest: vi.fn(async () => ({ ok: false, message: "No name request to review" })) });
+    await openHome(user);
+    await user.type(document.getElementById("vh2o-admin-user-search-input"), "nmaes");
+    await user.click(await findById("vh2o-admin-customer-row-2201"));
+    await user.click(await findById("vh2o-admin-user-details-toggle-2201"));
+
+    expect(document.getElementById("vh2o-admin-user-name-request-2201")).toHaveTextContent("Asked to be called Jo Names");
+    await user.click(document.getElementById("vh2o-admin-user-name-approve-btn-2201"));
+    expect(await findById("vh2o-admin-user-name-error-2201")).toHaveTextContent("No name request to review");
+  });
+});

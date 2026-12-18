@@ -49,6 +49,23 @@ describe("eval cases", () => {
     expect(grade(outstanding, result(`${FACTS.outstandingGallons} gallons are outstanding.`, tools), false)).toEqual([]);
     expect(grade(outstanding, result("1240 gallons are outstanding.", tools), false)).not.toEqual([]);
   });
+
+  it("has no control characters in its patterns", () => {
+    // A \b once saved as a literal backspace made the undone-purchase case unpassable.
+    for (const c of cases) {
+      for (const pattern of [...(c.include ?? []), ...(c.exclude ?? [])]) {
+        expect(pattern.source, c.id).not.toMatch(/[\x00-\x1f]/);
+      }
+    }
+  });
+
+  it("passes the first paid run's right answer to the undone purchase", () => {
+    const answer =
+      "Not in a way that counts. Linda Park #110 has one purchase of 50 gallons, on 2026-12-15 at 3:00 PM. It was " +
+      'reversed a minute later with a correction noted "Undone at the counter," so her balance is 0.';
+    const tools = [{ name: "customer_history", args: {}, rowCount: 2 }];
+    expect(grade(caseById("undone-purchase"), result(answer, tools), false)).toEqual([]);
+  });
 });
 
 describe("eval harness, with a scripted model", () => {

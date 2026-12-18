@@ -15,7 +15,7 @@ export function fakeAdminServer(customers) {
   const passesFilter = (c, filter) => {
     if (filter === "active") return isActiveCustomer(c);
     if (filter === "inactive") return !isActiveCustomer(c);
-    if (filter === "nologin") return !c.hasLogin && !c.anonymizedAt;
+    if (filter === "nologin") return !c.hasLogin && !c.anonymizedAt && !c.linkedTo;
     return true;
   };
 
@@ -35,6 +35,13 @@ export function fakeAdminServer(customers) {
       const found = customers.find((c) => c.id === customerId);
       return found ? { ok: true, customer: found } : { ok: false, message: "Customer not found" };
     }),
+    // admin_name_requests(): customers with a name fix waiting, oldest first (here, list order).
+    fetchNameRequests: vi.fn(async () => ({
+      ok: true,
+      requests: customers.filter((c) => c.requestedName && !c.anonymizedAt).map((c) => ({
+        profileId: c.profileId, customerId: c.id, name: c.name, requestedName: c.requestedName, requestedAt: null,
+      })),
+    })),
     fetchCustomerSummary: vi.fn(async () => ({
       ok: true,
       total: customers.length,

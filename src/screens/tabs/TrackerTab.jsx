@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
 import { useUser } from "../../userContext";
-import { WATER_TYPE_LABELS } from "../../lib/customers";
+import { WATER_TYPE_LABELS, accountLabel } from "../../lib/customers";
 import { styles } from "../../styles";
 import LedgerDayList from "../../components/LedgerDayList";
 import { hasEnoughVisits } from "../../lib/recap";
@@ -13,7 +13,13 @@ export default function TrackerTab() {
   const { currentUser, notifications, isLoading, historyUnavailable } = useUser();
   const navigate = useNavigate();
   const isCustomerHome = Boolean(currentUser && currentUser.role !== "admin");
-  const history = isCustomerHome ? (notifications || []).filter((n) => n.userId === currentUser.id) : [];
+  // A customer can have several accounts linked under one login (one per water type, say): each
+  // gets its own balance card, and the recent list labels which account each entry is on.
+  const accounts = isCustomerHome ? (currentUser.accounts || [currentUser]) : [];
+  const multipleAccounts = accounts.length > 1;
+  const accountIds = new Set(accounts.map((account) => account.id));
+  const accountsById = Object.fromEntries(accounts.map((account) => [account.id, account]));
+  const history = isCustomerHome ? (notifications || []).filter((n) => accountIds.has(n.userId)) : [];
   const firstName = (currentUser?.name || "").trim().split(/\s+/)[0];
   // The quarterly recap banner (ROADMAP item Q): in recap months only, for customers with enough
   // visits to make a card worth sharing. Nothing shows while loading or if it fails.
@@ -27,12 +33,42 @@ export default function TrackerTab() {
         <div>
           <h1 id="vh2o-tracker-user-name" style={styles.pageTitle}>{firstName ? `Hi, ${firstName}` : "Hi there"}</h1>
           <p style={styles.pageSubtitle}>
-            Customer #{currentUser.id}
+            {multipleAccounts
+              ? `Customer ${accounts.map((account) => `#${account.id}`).join(", ")}`
+              : `Customer #${currentUser.id}`}
             {currentUser.memberSince && (
               <span id="vh2o-tracker-member-since"> · member since {currentUser.memberSince}</span>
             )}
           </p>
         </div>
+        {multipleAccounts ? (
+        <section id="vh2o-tracker-accounts" aria-label="Balances" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+          {accounts.map((account) => (
+            <div key={account.id} id={`vh2o-tracker-account-card-${account.id}`}
+              style={{ ...styles.card, padding: 16, display: "flex", alignItems: "center", gap: 12 }}>
+              <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+                <div style={{ fontSize: 14, fontWeight: 700, color: "var(--vh2o-text-muted)" }}>
+                  {WATER_TYPE_LABELS[account.waterType] ? `${WATER_TYPE_LABELS[account.waterType]} Water` : "Prepaid gallons"}
+                  {" · "}#{account.id}
+                </div>
+                <div style={{ display: "flex", alignItems: "baseline", gap: 6 }}>
+                  <span id={`vh2o-tracker-account-gallons-${account.id}`}
+                    style={{ fontSize: 32, lineHeight: "36px", fontWeight: 800, color: "var(--vh2o-text)", fontVariantNumeric: "tabular-nums" }}>
+                    {account.gallons.toLocaleString()}
+                  </span>
+                  <span style={{ fontSize: 14, fontWeight: 700, color: "var(--vh2o-text-muted)" }}>gallons left</span>
+                </div>
+              </div>
+              <button id={`vh2o-tracker-account-history-btn-${account.id}`} type="button"
+                onClick={() => navigate(`/history?account=${account.id}`)}
+                aria-label={`Activity for ${accountLabel(account)}`}
+                style={{ ...styles.linkBtn, minHeight: 44, whiteSpace: "nowrap" }}>
+                Activity
+              </button>
+            </div>
+          ))}
+        </section>
+        ) : (
         <section id="vh2o-tracker-points-pill" aria-label="Balance" style={{ ...styles.card, padding: 20, display: "flex", flexDirection: "column", gap: 10 }}>
           <div style={{ fontSize: 14, fontWeight: 700, color: "var(--vh2o-text-muted)" }}>Prepaid gallons left</div>
           <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
@@ -49,6 +85,7 @@ export default function TrackerTab() {
             </div>
           )}
         </section>
+        )}
       </div>
       )}
       <div
@@ -92,7 +129,8 @@ export default function TrackerTab() {
             <div id="vh2o-tracker-history" className="vh2o-home-history">
             {history.length > 0 ? (
               <>
-                <LedgerDayList entries={history} idPrefix="vh2o-tracker-notification" />
+                <LedgerDayList entries={history} idPrefix="vh2o-tracker-notification"
+                  accountLabelFor={multipleAccounts ? (entry) => accountLabel(accountsById[entry.userId]) : undefined} />
                 <button id="vh2o-tracker-history-see-all" type="button" onClick={() => navigate("/history")}
                   style={{ ...styles.linkBtn, alignSelf: "flex-start", minHeight: 44 }}>
                   See all activity

@@ -4,7 +4,7 @@ import { App as CapacitorApp } from "@capacitor/app";
 import { BiometricAuth, BiometryType } from "@aparajita/capacitor-biometric-auth";
 import { supabase } from "./lib/supabaseClient";
 import { authRedirectUrl } from "./lib/urls";
-import { capNotificationsPerUser, mapCustomerRow, mapProfileToUser, mapTransactionToNotification } from "./lib/customers";
+import { accountsByProfileId, capNotificationsPerUser, mapCustomerRow, mapProfileToUser, mapTransactionToNotification } from "./lib/customers";
 import { biometricLockStorageKey, biometryLabel } from "./lib/biometrics";
 import { UserContext } from "./userContext";
 
@@ -51,8 +51,34 @@ const fetchCustomerSummary = async () => {
   return { ok: true, total: Number(row.total_customers ?? 0), active: Number(row.active_customers ?? 0) };
 };
 
+// Admin: the customers waiting on a name fix, oldest first.
+const fetchNameRequests = async () => {
+  const { data, error } = await supabase.rpc("admin_name_requests");
+  if (error) {
+    return { ok: false, message: error.message };
+  }
+  return {
+    ok: true,
+    requests: (data || []).map((row) => ({
+      profileId: row.id,
+      customerId: row.legacy_id,
+      name: row.name,
+      requestedName: row.requested_name,
+      requestedAt: row.name_requested_at,
+    })),
+  };
+};
+
 // Entries per page on the customer's /history screen.
 const HISTORY_PAGE_SIZE = 50;
+
+const PROFILE_COLUMNS = "id, auth_user_id, email, role, gallons, name, member_since, legacy_id, water_type, last_transaction_at, anonymized_at, primary_profile_id, requested_name";
+const LEDGER_COLUMNS = "id, user_profile_id, amount, previous_balance, new_balance, note, created_at, kind, corrects_transaction_id";
+
+// Filters a query to one customer record, or to several (a customer's linked accounts).
+const forProfiles = (query, column, profileIds) => (profileIds.length === 1
+  ? query.eq(column, profileIds[0])
+  : query.in(column, profileIds));
 
 // Owns auth/session state, the signed-in user's own profile and recent transactions, and exposes
 // every action that talks to Supabase (including the admin's customer search). Components read
@@ -118,7 +144,7 @@ export function UserProvider({ children }) {
         // searchCustomers(), so no browser ever holds every customer.)
         const { data: profiles, error: profilesError } = await supabase
           .from("profiles")
-          .select("id, auth_user_id, email, role, gallons, name, member_since, legacy_id, water_type, last_transaction_at, anonymized_at")
+          .select(PROFILE_COLUMNS)
           .eq("auth_user_id", resolvedAuthUserId);
 
         if (profilesError) {
@@ -151,11 +177,31 @@ export function UserProvider({ children }) {
           return true;
         }
 
-        // Their 5 most recent ledger entries (the Home tab's history).
-        const { data: transactions, error: transactionsError } = await supabase
-          .from("gallon_transactions")
-          .select("id, user_profile_id, amount, previous_balance, new_balance, note, created_at, kind, corrects_transaction_id")
-          .eq("user_profile_id", matchedUser.profileId)
+        // A customer's other accounts linked to this one (one per water type, say), each with its
+        // own number and balance. RLS already limits the read to accounts linked to this login.
+        let linkedAccounts = [];
+        if (matchedUser.role !== "admin") {
+          const { data: linkedRows, error: linkedError } = await supabase
+            .from("profiles")
+            .select(PROFILE_COLUMNS)
+            .eq("primary_profile_id", matchedUser.profileId)
+            .order("legacy_id", { ascending: true });
+          if (linkedError) {
+            throw linkedError;
+          }
+          linkedAccounts = (linkedRows || [])
+            .filter((row) => row.primary_profile_id === matchedUser.profileId)
+            .map(mapProfileToUser);
+        }
+        const accounts = [matchedUser, ...linkedAccounts];
+        const signedInUser = { ...matchedUser, accounts };
+
+        // Their 5 most recent ledger entries across their accounts (the Home tab's history).
+        const { data: transactions, error: transactionsError } = await forProfiles(
+          supabase.from("gallon_transactions").select(LEDGER_COLUMNS),
+          "user_profile_id",
+          accounts.map((account) => account.profileId),
+        )
           .order("created_at", { ascending: false })
           .limit(5);
 
@@ -169,13 +215,13 @@ export function UserProvider({ children }) {
           setHistoryUnavailable(false);
           setNotifications(capNotificationsPerUser(
           (transactions || [])
-              .map((transaction) => mapTransactionToNotification(transaction, { [matchedUser.profileId]: matchedUser }))
+              .map((transaction) => mapTransactionToNotification(transaction, accountsByProfileId(accounts)))
               .filter(Boolean)
           ));
         }
 
         setUnlinkedAuthEmail(null);
-        setCurrentUser(matchedUser);
+        setCurrentUser(signedInUser);
         return true;
       } catch (err) {
         console.warn("Supabase sync failed, keeping local cache:", err);
@@ -230,24 +276,38 @@ export function UserProvider({ children }) {
   // Keeps an already-open app in sync when an admin adjusts this user's balance from
   // another device/session -- without this, the balance and history only refresh on
   // mount, login, or an auth token event. RLS scopes both subscriptions to this user's
-  // own rows, so Realtime can't leak another customer's changes here.
+  // own rows (their own record and any linked accounts), so Realtime can't leak another
+  // customer's changes here.
+  const accountProfileIds = (currentUser?.accounts || (currentUser ? [currentUser] : []))
+    .map((account) => account.profileId)
+    .join(",");
   useEffect(() => {
-    const profileId = currentUser?.profileId;
-    if (!profileId) {
+    if (!accountProfileIds) {
       return;
     }
+    const profileIds = accountProfileIds.split(",");
+    const filterFor = (column) => (profileIds.length === 1
+      ? `${column}=eq.${profileIds[0]}`
+      : `${column}=in.(${profileIds.join(",")})`);
 
     const handleProfileUpdate = (payload) => {
       const updated = payload.new;
-      setCurrentUser((prev) => (prev?.profileId === profileId
-        ? { ...prev, gallons: updated.gallons, lastTransactionAt: updated.last_transaction_at }
-        : prev));
+      const applyTo = (account) => (account.profileId === updated.id
+        ? { ...account, gallons: updated.gallons, lastTransactionAt: updated.last_transaction_at }
+        : account);
+      setCurrentUser((prev) => {
+        if (!prev || !profileIds.includes(updated.id)) {
+          return prev;
+        }
+        const next = applyTo(prev);
+        return prev.accounts ? { ...next, accounts: prev.accounts.map(applyTo) } : next;
+      });
     };
 
     const handleNewTransaction = (payload) => {
-      const notification = mapTransactionToNotification(payload.new, {
-        [profileId]: { id: currentUser.id, name: currentUser.name },
-      });
+      const notification = mapTransactionToNotification(payload.new, accountsByProfileId(
+        currentUser.accounts || [currentUser],
+      ));
       if (!notification) {
         return;
       }
@@ -258,25 +318,27 @@ export function UserProvider({ children }) {
     };
 
     const channel = supabase
-      .channel(`profile-balance-${profileId}`)
+      .channel(`profile-balance-${profileIds[0]}`)
       .on("postgres_changes", {
         event: "UPDATE",
         schema: "public",
         table: "profiles",
-        filter: `id=eq.${profileId}`,
+        filter: filterFor("id"),
       }, handleProfileUpdate)
       .on("postgres_changes", {
         event: "INSERT",
         schema: "public",
         table: "gallon_transactions",
-        filter: `user_profile_id=eq.${profileId}`,
+        filter: filterFor("user_profile_id"),
       }, handleNewTransaction)
       .subscribe();
 
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [currentUser?.profileId, currentUser?.id, currentUser?.name]);
+    // currentUser is read only for the accounts' numbers and names, which change with the ids.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accountProfileIds]);
 
   // Checked once per app launch: whether this device's hardware supports biometry and the
   // user has enrolled in it. Never touched on web -- the plugin's web shim always reports
@@ -563,14 +625,21 @@ export function UserProvider({ children }) {
   // The signed-in customer's own history for /history, newest first, a page at a time. RLS
   // limits the rows to their own. `before` is the last id already shown; `hasMore` says whether
   // to offer another page.
-  const fetchMyHistory = async ({ before = null } = {}) => {
+  // `accountId` (a customer number) narrows it to one of a customer's linked accounts.
+  const fetchMyHistory = async ({ before = null, accountId = null } = {}) => {
     if (!currentUser?.profileId) {
       return { ok: false, message: "Not signed in" };
     }
-    let query = supabase
-      .from("gallon_transactions")
-      .select("id, user_profile_id, amount, previous_balance, new_balance, note, created_at, kind, corrects_transaction_id")
-      .eq("user_profile_id", currentUser.profileId)
+    const accounts = currentUser.accounts || [currentUser];
+    const shown = accountId == null ? accounts : accounts.filter((account) => account.id === accountId);
+    if (shown.length === 0) {
+      return { ok: false, message: "That account isn't yours" };
+    }
+    let query = forProfiles(
+      supabase.from("gallon_transactions").select(LEDGER_COLUMNS),
+      "user_profile_id",
+      shown.map((account) => account.profileId),
+    )
       .order("id", { ascending: false })
       .limit(HISTORY_PAGE_SIZE + 1);
     if (before != null) {
@@ -581,16 +650,17 @@ export function UserProvider({ children }) {
       return { ok: false, message: error.message };
     }
     const rows = data || [];
-    const owner = { [currentUser.profileId]: currentUser };
+    const owners = accountsByProfileId(accounts);
     return {
       ok: true,
-      entries: rows.slice(0, HISTORY_PAGE_SIZE).map((row) => mapTransactionToNotification(row, owner)),
+      entries: rows.slice(0, HISTORY_PAGE_SIZE).map((row) => mapTransactionToNotification(row, owners)),
       hasMore: rows.length > HISTORY_PAGE_SIZE,
     };
   };
 
   // The signed-in customer's own totals for one year's recap card (ROADMAP item Q).
-  // my_season_stats() counts only the caller's own record, so this can't return anyone else's.
+  // my_season_stats() counts only the caller's own record and the accounts linked to it, so this
+  // can't return anyone else's.
   // `start` and `end` are store-local days ("YYYY-MM-DD").
   const fetchMyRecapStats = async ({ start, end }) => {
     if (!currentUser?.profileId || currentUser.role === "admin") {
@@ -701,6 +771,48 @@ export function UserProvider({ children }) {
     return { ok: true, welcomeEmailSent: await sendWelcomeEmail(data.legacy_id) };
   };
 
+  // Admin: links another of a customer's accounts (by customer number) to this one, so this
+  // account's login sees both. admin_link_customer() refuses an account with its own email or
+  // login, or one already linked elsewhere.
+  const linkCustomerAccount = async (profileId, linkedCustomerId) => {
+    const { error } = await supabase.rpc("admin_link_customer", {
+      p_primary_profile_id: profileId,
+      p_linked_legacy_id: linkedCustomerId,
+    });
+    return error ? { ok: false, message: error.message } : { ok: true };
+  };
+
+  // Admin: unlinks an account (by customer number) from its main account. Its balance and history
+  // stay with it.
+  const unlinkCustomerAccount = async (customerId) => {
+    const { error } = await supabase.rpc("admin_unlink_customer", { p_legacy_id: customerId });
+    return error ? { ok: false, message: error.message } : { ok: true };
+  };
+
+  // Customer: asks staff to fix the name on their record (a blank name cancels the request). The
+  // name itself changes only when staff approve it.
+  const requestNameChange = async (name) => {
+    const { data, error } = await supabase.rpc("request_my_name_change", { p_name: name });
+    if (error) {
+      return { ok: false, message: error.message };
+    }
+    const requestedName = data?.requested_name || null;
+    setCurrentUser((prev) => (prev ? { ...prev, requestedName } : prev));
+    return { ok: true, requestedName };
+  };
+
+  // Admin: renames one customer record (and clears any pending request on it).
+  const setCustomerName = async (profileId, name) => {
+    const { error } = await supabase.rpc("admin_set_customer_name", { target_profile_id: profileId, p_name: name });
+    return error ? { ok: false, message: error.message } : { ok: true };
+  };
+
+  // Admin: approves (renames the record and its linked accounts) or rejects a name request.
+  const reviewNameRequest = async (profileId, approve) => {
+    const { error } = await supabase.rpc("admin_review_name_request", { target_profile_id: profileId, p_approve: approve });
+    return error ? { ok: false, message: error.message } : { ok: true };
+  };
+
   // Honors an account-deletion request (/delete-account/). The admin_anonymize_customer()
   // RPC clears the customer's personal details, deletes their login, and forfeits any balance,
   // but keeps the row and its transactions, which are kept for 3 years.
@@ -768,6 +880,12 @@ export function UserProvider({ children }) {
         fetchMyRecapStats,
         correctTransaction,
         setCustomerEmail,
+        linkCustomerAccount,
+        unlinkCustomerAccount,
+        requestNameChange,
+        setCustomerName,
+        fetchNameRequests,
+        reviewNameRequest,
         anonymizeCustomer,
         askAssistant,
         updateWaterType,

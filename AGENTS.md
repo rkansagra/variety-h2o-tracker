@@ -63,6 +63,13 @@
   (`admin_set_customer_email`); on first sign-in `link_my_profile()` links the login to the record
   with that confirmed email ("Confirm email" must stay on in Auth). The browser never writes
   `auth_user_id`. No match → `/no-account` ("ask staff").
+- One customer can have several accounts (one per water type). Staff link them
+  (`admin_link_customer`); a linked account's `primary_profile_id` points at the main account,
+  which holds the email and login, and RLS lets that login read them all (`my_profile_ids()`).
+  `currentUser.accounts` lists them; balances and ledgers stay per account (ROADMAP item X).
+- Names change only through `admin_set_customer_name` or a customer's request
+  (`request_my_name_change`, stored in `requested_name`) that staff approve with
+  `admin_review_name_request` (ROADMAP item Y). Never show `requested_name` as the customer's name.
 - See `SUPABASE_SETUP.md` and `supabase/schema.sql` for the full
   schema, RLS policies, and function definitions -- treat `schema.sql` as the canonical,
   idempotent, from-scratch-runnable source of truth for the database, kept in sync with every

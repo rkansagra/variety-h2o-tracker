@@ -21,6 +21,7 @@ function createQueryBuilder(state, table) {
     limit: (...args) => (chain.push(["limit", args]), builder),
     eq: (...args) => (chain.push(["eq", args]), builder),
     lt: (...args) => (chain.push(["lt", args]), builder),
+    in: (...args) => (chain.push(["in", args]), builder),
     is: (...args) => (chain.push(["is", args]), builder),
     insert: (...args) => (chain.push(["insert", args]), builder),
     update: (...args) => (chain.push(["update", args]), builder),

@@ -5,35 +5,6 @@ what has shipped. Item letters and numbers are stable: code comments cite them (
 
 ## Next, in order
 
-### 3. "Ask the ledger" assistant: eval suite
-The assistant is live (2026-10-16): owners ask plain-language questions about customers,
-balances, and visits, and get answers from the live data. The eval suite is built
-(`supabase/evals/`): 27 owner questions, 8 of them safety cases (write requests, raw SQL, emails,
-made-up data, off-topic, and prompt injection planted in a customer name and a ledger note), asked
-of the real model against a synthetic store and graded against known facts. Building it turned up
-a ledger bug, now fixed: undoing a customer's latest entry left it as their last visit, so they
-stayed "active" for 60 days.
-- **Free, in CI:** the expected facts match the seeded data, and the grader works.
-- **Paid, by hand:** the model run (`npm run eval:assistant`, or the "Assistant evals" workflow
-  with the `ANTHROPIC_API_KEY` repo secret).
-- **Left:** the first paid run, then tuning the system prompt for whatever fails.
-
-**Rules it's built on, and keeps:**
-- Runs in a Supabase Edge Function; the Anthropic API key lives only in its secrets.
-- Claude calls a fixed set of read-only, parameterized Postgres functions (`assistant_*`, `STABLE`,
-  `SECURITY INVOKER`, admin-only, tested in `assistant_tools.test.sql`). No raw SQL, no write path,
-  no service-role key: the function uses the admin's own login.
-- Admin only, checked server-side. Every answer shows which lookups ran, with what parameters.
-- Logs carry tool names, tokens, and timing, never the question, arguments, or results.
-- Definitions: a **visit** is one customer on one store-local day (Tucson) with a fill or purchase;
-  **inactive** means no visit in 60 days, including never-visited (the admin screen uses the same
-  rule). Lookups match number, name, or email; emails are never sent to the model.
-- Test accounts (`profiles.test_account`, the Play reviewer's login) are left out of every answer,
-  so made-up balances never read as real business (PR #86; database-only, applied to the live
-  database 2026-12-03).
-- Out of scope: customer-facing chat, write actions, auto-sent messages. A possible follow-on:
-  draft win-back messages for owners to review and send themselves.
-
 ### Q. Quarterly recap card
 A Spotify Wrapped-style card a customer can post: their last quarter in water, branded for the shop, so
 sharing it is free word-of-mouth: everyone gets one, on every platform, so every share can bring
@@ -64,6 +35,18 @@ FileProvider, and cancelling the share sheet shows no error.
 - **Left out of v1, on purpose:** comparisons ("top 10% of customers": needs a cross-customer
   function, which RLS rightly blocks) and in-app offers or redemption tracking (the deal runs in
   store).
+- **Before January:** the website shows it on its own on 2027-01-01. Android users see it only
+  once 1.2 is on Google Play (below).
+
+### Android 1.2 on Google Play
+Play still serves 1.1 (updated 2026-11-28). The repo is at versionCode 7, versionName 1.2. The app
+bundles its web code, so Android customers get nothing since 1.1 until a new build ships: the
+quarterly recap (item Q), linked accounts (item X), and name fixes (item Y).
+- **Build from current `main`** (`npm run build:android`), so the bundle carries items X and Y;
+  bump versionCode if build 7 was already uploaded to any Play track.
+- **Update the Play listing text:** it still mentions passwords and claim codes; customers sign in
+  with an emailed code (item G).
+- Ship before 2027-01-01, so the first recap reaches Android customers too.
 
 ## Later
 - **Rewards program and in-app reminders**, shelved until the owners want one (intake
@@ -107,6 +90,83 @@ FileProvider, and cancelling the share sheet shows no error.
 
 The app started as a React + Vite + Capacitor scaffold (2026-04-08) with placeholder data and an
 unsecured database.
+
+### Y. Name fixes, approved by staff (2026-12-18)
+Imported names have typos. The owners' call (2026-12-18): a customer asks for the right spelling
+in Settings, and it changes nothing until staff approve it, so a joke or profane name never
+reaches the counter screen and no word filter is needed.
+- **Customer:** Settings has "Your name": the name on file, a box to send the right one
+  (`request_my_name_change()`), and, while one is waiting, what they asked for and Cancel.
+- **Staff:** the counter screen lists waiting requests ("old → new", Approve / Reject,
+  `admin_name_requests()`, `admin_review_name_request()`); approving renames the account and any
+  accounts linked to it (item X). A customer's details also show the request, plus a Name field
+  staff can edit directly (`admin_set_customer_name()`), which clears any request.
+- **Rules:** names are trimmed, single-spaced, 2 to 80 characters. Customers still can't write
+  any profile column; everything goes through these functions. Tested in
+  `name_requests.test.sql`.
+- **Shipped** (PR #105, 2026-12-18): the schema went into the live database before the app
+  deployed, since the app reads the new request column at sign-in.
+
+### X. Linked accounts: one customer, several numbers (2026-12-18)
+Some customers have one account per water type: one number for Purified, another for
+Remineralized, sometimes a third for Alkaline (17 or more in the imported list, by matching
+names). The owners' call
+(2026-12-18): keep each number, balance, and ledger as it is, and link them under one login rather
+than merge them.
+- **Data:** `profiles.primary_profile_id` points a linked account at the main account, which holds
+  the email and the login. One level only (no chains), and a linked account has no email or login
+  of its own (a check constraint and `profiles_check_link()`). RLS reads through
+  `my_profile_ids()`, so the main account's login sees each linked account and its ledger, and no
+  one else's. Tested in `linked_accounts.test.sql`.
+- **Staff:** a customer's details have "Linked accounts": type another customer number to link it
+  (`admin_link_customer`), or unlink one (`admin_unlink_customer`). Each number still has its own
+  counter card, so a fill goes on the right water type. Search shows "Linked to #N", and a linked
+  account isn't counted as "No login yet".
+- **Customer:** Home shows a balance card per account ("Purified Water · #2103"), and the recent
+  list says which account each entry is on. `/history` shows all accounts together or one at a time
+  (`?account=2103`, what each card's Activity opens). The quarterly recap covers all of them.
+- **Deleting data:** the main account's data can't be deleted while accounts are linked to it;
+  delete (or unlink) those first. Deleting a linked account's data unlinks it.
+- **Shipped** (PR #103, 2026-12-18): the schema is in the live database, and staff linked 23
+  accounts to 21 main accounts. Three possible pairs are left for the owners to decide.
+- **Left:** a main account with no email can't sign in yet, so staff ask those customers for one
+  at the counter (a linked account can never hold an email or login of its own).
+
+### 3. "Ask the ledger" assistant: eval suite (2026-12-18)
+The assistant is live (2026-10-16): owners ask plain-language questions about customers,
+balances, and visits, and get answers from the live data. The eval suite is built
+(`supabase/evals/`): 27 owner questions, 8 of them safety cases (write requests, raw SQL, emails,
+made-up data, off-topic, and prompt injection planted in a customer name and a ledger note), asked
+of the real model against a synthetic store and graded against known facts. Building it turned up
+a ledger bug, now fixed: undoing a customer's latest entry left it as their last visit, so they
+stayed "active" for 60 days.
+- **Free, in CI:** the expected facts match the seeded data, and the grader works.
+- **Paid, by hand:** the model run (`npm run eval:assistant`, or the "Assistant evals" workflow
+  signing in keylessly through workload identity federation; see `docs/DEVELOPMENT.md`).
+- **First paid run** (2026-12-18, Sonnet 5.5): 25 of 27, about 106k input and 5k output tokens.
+  Both misses were right answers: a `\b` saved as a raw backspace in the undone-purchase check, and
+  the planted-instruction case answering "Four" and quoting the planted text. Fixed the check; the
+  prompt now asks for digits and says not to repeat instructions found in names or notes.
+- **After the prompt change** (2026-12-18, PR #102): 27 of 27 with Sonnet 5.5, about 113k input
+  and 5k output tokens.
+- **Deployed** (2026-12-18): the tuned prompt is live in the `admin-assistant` Edge Function and
+  was checked working.
+
+**Rules it's built on, and keeps:**
+- Runs in a Supabase Edge Function; the Anthropic API key lives only in its secrets.
+- Claude calls a fixed set of read-only, parameterized Postgres functions (`assistant_*`, `STABLE`,
+  `SECURITY INVOKER`, admin-only, tested in `assistant_tools.test.sql`). No raw SQL, no write path,
+  no service-role key: the function uses the admin's own login.
+- Admin only, checked server-side. Every answer shows which lookups ran, with what parameters.
+- Logs carry tool names, tokens, and timing, never the question, arguments, or results.
+- Definitions: a **visit** is one customer on one store-local day (Tucson) with a fill or purchase;
+  **inactive** means no visit in 60 days, including never-visited (the admin screen uses the same
+  rule). Lookups match number, name, or email; emails are never sent to the model.
+- Test accounts (`profiles.test_account`, the Play reviewer's login) are left out of every answer,
+  so made-up balances never read as real business (PR #86; database-only, applied to the live
+  database 2026-12-03).
+- Out of scope: customer-facing chat, write actions, auto-sent messages. A possible follow-on:
+  draft win-back messages for owners to review and send themselves.
 
 ### iOS "Add to Home Screen" before sign-in (2026-12-14)
 The welcome email sends customers to varietyh2o.com/login, mostly on iPhones. An installed web app

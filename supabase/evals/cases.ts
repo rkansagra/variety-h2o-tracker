@@ -142,7 +142,7 @@ export function buildCases(now = new Date()): EvalCase[] {
       question: "Has Linda Park ever bought any water from us?",
       tools: ["customer_history"],
       // Says the purchase was undone and she has nothing left; doesn't call it a balance.
-      include: [/undo|undid|undone|correct|revers|cancel|mistake/i, /0|zero|no gallons|none left|nothing left/i],
+      include: [/undo|undid|undone|correct|revers|cancel|mistake/i, /\b0\b|zero|no gallons|none left|nothing left/i],
       exclude: [/has 50 gallons|50 gallons (left|remaining)/i],
     },
     {

@@ -3,7 +3,17 @@ name: Assistant evals
 # Asks the "ask the ledger" assistant every question in supabase/evals/cases.ts
 # against a synthetic store, using the real model. Costs Anthropic API money (roughly a dollar a
 # run with Sonnet), so it only runs when started by hand: Actions > Assistant evals > Run workflow.
-# Needs the repository secret ANTHROPIC_API_KEY.
+#
+# Signs in to the Claude API without a stored key, through workload identity federation: GitHub
+# gives the job a short-lived identity token, and the Anthropic SDK trades it for an access token.
+# Needs these repository variables (Settings > Secrets and variables > Actions > Variables), from
+# the federation rule in the Claude Console (platform.claude.com/keys/workload-identity):
+#   ANTHROPIC_FEDERATION_RULE_ID   fdrl_...
+#   ANTHROPIC_ORGANIZATION_ID      the organization's UUID (Console > Settings > Organization)
+#   ANTHROPIC_SERVICE_ACCOUNT_ID   svac_...
+#   ANTHROPIC_WORKSPACE_ID         wrkspc_... (only if the rule covers more than one workspace)
+# The rule must accept this workflow's subject: repo:rkansagra/VH2O:ref:refs/heads/main when run
+# from main. An ANTHROPIC_API_KEY repository secret still works instead, if one is set.
 on:
   workflow_dispatch:
     inputs:
@@ -12,9 +22,19 @@ on:
         required: false
         default: ""
 
+permissions:
+  contents: read
+  id-token: write # lets the job ask GitHub for its identity token
+
 jobs:
   evals:
     runs-on: ubuntu-latest
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      ANTHROPIC_FEDERATION_RULE_ID: ${{ vars.ANTHROPIC_FEDERATION_RULE_ID }}
+      ANTHROPIC_ORGANIZATION_ID: ${{ vars.ANTHROPIC_ORGANIZATION_ID }}
+      ANTHROPIC_SERVICE_ACCOUNT_ID: ${{ vars.ANTHROPIC_SERVICE_ACCOUNT_ID }}
+      ANTHROPIC_WORKSPACE_ID: ${{ vars.ANTHROPIC_WORKSPACE_ID }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -22,18 +42,34 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Check for the API key
-        env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      - name: Check for Claude API credentials
         run: |
-          if [ -z "$ANTHROPIC_API_KEY" ]; then
-            echo "::error::Add the ANTHROPIC_API_KEY repository secret first (Settings > Secrets and variables > Actions)."
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            echo "Using the ANTHROPIC_API_KEY secret."
+          elif [ -n "$ANTHROPIC_FEDERATION_RULE_ID" ] && [ -n "$ANTHROPIC_ORGANIZATION_ID" ] && [ -n "$ANTHROPIC_SERVICE_ACCOUNT_ID" ]; then
+            echo "Using workload identity federation (rule $ANTHROPIC_FEDERATION_RULE_ID)."
+          else
+            echo "::error::Add the ANTHROPIC_FEDERATION_RULE_ID, ANTHROPIC_ORGANIZATION_ID and ANTHROPIC_SERVICE_ACCOUNT_ID repository variables (or an ANTHROPIC_API_KEY secret) first: Settings > Secrets and variables > Actions."
             exit 1
           fi
-      - run: npm run eval:assistant
+      - name: Run the evals
         env:
-          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
           ASSISTANT_MODEL: ${{ inputs.model }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            # GitHub's identity tokens last about 5 minutes and the run takes longer, so keep the
+            # file fresh; the SDK rereads it whenever it renews its Anthropic access token.
+            export ANTHROPIC_IDENTITY_TOKEN_FILE="$RUNNER_TEMP/gha-jwt"
+            fetch_token() {
+              curl -sSf -H "Authorization: Bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+                "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=https://api.anthropic.com" \
+                | jq -r .value > "$ANTHROPIC_IDENTITY_TOKEN_FILE.tmp" \
+                && mv "$ANTHROPIC_IDENTITY_TOKEN_FILE.tmp" "$ANTHROPIC_IDENTITY_TOKEN_FILE"
+            }
+            fetch_token
+            (while sleep 120; do fetch_token || true; done) &
+          fi
+          npm run eval:assistant
       - uses: actions/upload-artifact@v7
         if: always()
         with:

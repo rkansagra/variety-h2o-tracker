@@ -89,8 +89,9 @@ fallback for customer data.
 - **Sign-in:** customers get an emailed 6-digit code (`signInWithOtp` + `verifyOtp`) or use Google
   on the web; staff use email + password. On a first sign-in, `link_my_profile()` links the login
   to the customer record with the same confirmed email.
-- **Loading:** after sign-in the app reads only the user's own profile and their 5 latest ledger
-  entries. Realtime pushes balance changes to an open app.
+- **Loading:** after sign-in the app reads only the user's own profile (plus any accounts linked
+  to it, ROADMAP item X) and their 5 latest ledger entries. Realtime pushes balance changes to an
+  open app.
 - **Admin:** the customer list comes from `admin_search_customers()` (3+ characters, filtered and
   sorted in the database), with `admin_get_customer()` for the details panel and
   `admin_customer_summary()` for the totals.
@@ -131,6 +132,10 @@ SECURITY DEFINER functions. Each seeds its own synthetic data and rolls back:
 - `admin_lists.test.sql`: search matching, filters, sorting, the 3-character minimum, wildcard
   escaping, and admin-only access.
 - `assistant_tools.test.sql`: the assistant's functions are read-only and admin-only.
+- `linked_accounts.test.sql`: linking and unlinking a customer's accounts is admin-only, stays one
+  level deep, and lets the main account's login read its linked accounts (and their ledgers) only.
+- `name_requests.test.sql`: a customer's name fix changes nothing until an admin approves it (which
+  renames linked accounts too); only admins rename, list, or review.
 - `season_recap.test.sql`: the quarterly recap's `my_season_stats()` counts only the caller's own
   record (the admin and unlinked logins get zeros), nets out corrections, and uses Tucson days.
 
@@ -149,7 +154,10 @@ is checked against `facts.ts`, and the ledger must not change.
 - **Free, in `npm test`:** `groundTruth.test.ts` checks every fact in `facts.ts` against the seeded
   data through the same `assistant_*` functions; `harness.test.ts` checks the grader.
 - **Paid, by hand:** `npm run eval:assistant` with `ANTHROPIC_API_KEY` set, or the "Assistant
-  evals" workflow in GitHub Actions (needs the `ANTHROPIC_API_KEY` repository secret). Set
+  evals" workflow in GitHub Actions, which signs in without a stored key through workload identity
+  federation (repository variables `ANTHROPIC_FEDERATION_RULE_ID`, `ANTHROPIC_ORGANIZATION_ID`,
+  `ANTHROPIC_SERVICE_ACCOUNT_ID`, from the rule in the Claude Console; an `ANTHROPIC_API_KEY`
+  secret works too). Set
   `ASSISTANT_MODEL` to try another model. Answers land in `supabase/evals/results/latest.json`
   (git-ignored). Run it after changing the system prompt, the tools, or the model. Answers vary a
   little from run to run, so read a failure's answer before treating it as a regression. To add a

@@ -19,6 +19,8 @@ export function mapProfileToUser(profile) {
     waterType: profile.water_type || null,
     lastTransactionAt: profile.last_transaction_at || null,
     anonymizedAt: profile.anonymized_at || null,
+    // A name fix the customer asked for, waiting for staff (null when none).
+    requestedName: profile.requested_name || null,
   };
 }
 
@@ -46,7 +48,24 @@ export function mapCustomerRow(row) {
     memberSince: formatMemberSince(row.member_since),
     lastTransactionAt: row.last_transaction_at || null,
     anonymizedAt: row.anonymized_at || null,
+    // Linked accounts (one customer, several numbers): the main account's number for a linked
+    // account, and the linked accounts' numbers for a main account.
+    linkedTo: row.linked_to ?? null,
+    linkedAccounts: row.linked_accounts || [],
+    requestedName: row.requested_name || null,
   };
+}
+
+// A signed-in customer's accounts (their own record plus any linked to it), keyed by record id,
+// for mapTransactionToNotification().
+export function accountsByProfileId(accounts) {
+  return Object.fromEntries(accounts.map((account) => [account.profileId, account]));
+}
+
+// How a customer with several accounts tells them apart: "#2103 · Purified".
+export function accountLabel(account) {
+  const waterType = WATER_TYPE_LABELS[account.waterType];
+  return waterType ? `#${account.id} · ${waterType}` : `#${account.id}`;
 }
 
 // What a ledger entry is, for history lists. Older code read this from the sign of the amount;

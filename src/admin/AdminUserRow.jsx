@@ -8,9 +8,12 @@ import { styles } from "../styles";
 // One customer's admin card, counter first (ROADMAP item F): balance, the amount with quick
 // buttons, and Filled/Bought, which save at once and offer Undo for a few seconds instead of a
 // confirmation step. Undo records a correction (the ledger is never edited), which the customer
-// sees. Water type, sign-in email, full history, and data deletion are folded under "Customer
-// details".
-export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, onUpdateWaterType, onSetEmail, onAnonymize, autoFocusAmount = false }) {
+// sees. Water type, sign-in email, linked accounts, full history, and data deletion are folded
+// under "Customer details".
+export default function AdminUserRow({
+  user, onAdjust, onUndo, onViewHistory, onUpdateWaterType, onSetEmail, onAnonymize,
+  onLinkAccount, onUnlinkAccount, onOpenCustomer, onSetName, onReviewName, autoFocusAmount = false,
+}) {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [isSaving, setIsSaving] = useState(false);
@@ -31,6 +34,25 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
   const [deleteConfirmText, setDeleteConfirmText] = useState("");
   const [deleteError, setDeleteError] = useState("");
   const [isDeleting, setIsDeleting] = useState(false);
+  // Fixing the name: staff type it, or approve the one the customer asked for.
+  const [nameDraft, setNameDraft] = useState(user.name || "");
+  const [nameError, setNameError] = useState("");
+  const [nameBusy, setNameBusy] = useState(false);
+  const runNameEdit = async (edit) => {
+    if (nameBusy) return;
+    setNameError("");
+    setNameBusy(true);
+    const result = await edit();
+    setNameBusy(false);
+    if (!result.ok) setNameError(result.message || "Unable to change the name");
+    return result;
+  };
+  // Linked accounts (one customer, several numbers under one login): the number to link, and
+  // which link is being saved.
+  const [linkDraft, setLinkDraft] = useState("");
+  const [linkError, setLinkError] = useState("");
+  const [linkBusy, setLinkBusy] = useState(null);
+  const linkedAccounts = user.linkedAccounts || [];
   const deleteConfirmed = deleteConfirmText.trim() === String(user.id);
 
   const parsedAmount = /^\d+$/.test(amount.trim()) ? parseInt(amount, 10) : NaN;
@@ -105,6 +127,32 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
     setEmailSaved({ sent: Boolean(result.welcomeEmailSent) });
   };
 
+  const handleLink = async (e) => {
+    e.preventDefault();
+    const customerId = parseInt(linkDraft, 10);
+    if (!Number.isFinite(customerId) || linkBusy) return;
+    setLinkError("");
+    setLinkBusy("link");
+    const result = await onLinkAccount(user, customerId);
+    setLinkBusy(null);
+    if (!result.ok) {
+      setLinkError(result.message || "Unable to link that account");
+      return;
+    }
+    setLinkDraft("");
+  };
+
+  const handleUnlink = async (customerId) => {
+    if (linkBusy) return;
+    setLinkError("");
+    setLinkBusy(customerId);
+    const result = await onUnlinkAccount(customerId);
+    setLinkBusy(null);
+    if (!result.ok) {
+      setLinkError(result.message || "Unable to unlink that account");
+    }
+  };
+
   const cancelDelete = () => {
     setIsConfirmingDelete(false);
     setDeleteConfirmText("");
@@ -136,7 +184,9 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
       <div className="vh2o-admin-detail-head">
         <div style={{ minWidth: 0 }}>
           <div id={`vh2o-admin-user-name-${user.id}`} className="vh2o-admin-detail-name">{user.name}</div>
-          <div className="vh2o-admin-muted">#{user.id} · {user.email || "No email yet"}</div>
+          <div className="vh2o-admin-muted">
+            #{user.id} · {user.linkedTo ? `Linked to #${user.linkedTo}` : user.email || "No email yet"}
+          </div>
           <div className="vh2o-admin-detail-facts" style={{ marginTop: 6 }}>
             <span
               id={`vh2o-admin-user-status-${user.id}`}
@@ -149,7 +199,7 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
                 Data deleted {new Date(user.anonymizedAt).toLocaleDateString()}
               </span>
             ) : (
-              !user.hasLogin && <span className="vh2o-status-pill is-nologin">No login yet</span>
+              !user.hasLogin && !user.linkedTo && <span className="vh2o-status-pill is-nologin">No login yet</span>
             )}
           </div>
         </div>
@@ -277,7 +327,7 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
         onClick={() => setDetailsOpen((open) => !open)}
       >
         <span>Customer details</span>
-        <span className="vh2o-admin-muted" style={{ fontWeight: 400 }}>water type, email, history, delete</span>
+        <span className="vh2o-admin-muted" style={{ fontWeight: 400 }}>name, water type, email, linked accounts, history, delete</span>
         <ChevronDown size={ICON_SIZE.md} aria-hidden="true" className="vh2o-counter-chevron" />
       </button>
       {detailsOpen && (
@@ -294,6 +344,52 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
           Full history
         </button>
       </div>
+      {!user.anonymizedAt && (
+        <div id={`vh2o-admin-user-name-edit-${user.id}`} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+          {user.requestedName && (
+            <div id={`vh2o-admin-user-name-request-${user.id}`} role="status"
+              style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center", padding: 8, borderRadius: 10, background: "var(--vh2o-warning-tint)" }}>
+              <span style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
+                Asked to be called <strong>{user.requestedName}</strong>
+              </span>
+              <button id={`vh2o-admin-user-name-approve-btn-${user.id}`} type="button" disabled={nameBusy}
+                onClick={() => runNameEdit(() => onReviewName(user.profileId, true)).then((r) => r?.ok && setNameDraft(user.requestedName))}
+                style={{ ...styles.subtleBtn, color: "var(--vh2o-accent-soft)" }}>
+                Approve
+              </button>
+              <button id={`vh2o-admin-user-name-reject-btn-${user.id}`} type="button" disabled={nameBusy}
+                onClick={() => runNameEdit(() => onReviewName(user.profileId, false))}
+                style={styles.subtleBtn}>
+                Reject
+              </button>
+            </div>
+          )}
+          <form id={`vh2o-admin-user-name-form-${user.id}`}
+            onSubmit={(e) => { e.preventDefault(); void runNameEdit(() => onSetName(user, nameDraft.trim())); }}
+            style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+            <label htmlFor={`vh2o-admin-user-name-input-${user.id}`} style={{ ...styles.fieldLabel, marginBottom: 0 }}>Name</label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <input
+                id={`vh2o-admin-user-name-input-${user.id}`}
+                type="text"
+                autoComplete="off"
+                maxLength={80}
+                value={nameDraft}
+                onChange={(e) => { setNameDraft(e.target.value); setNameError(""); }}
+                style={{ ...styles.input, padding: "6px", marginBottom: 0, flex: 1, minWidth: 0 }}
+              />
+              <button id={`vh2o-admin-user-name-save-btn-${user.id}`} type="submit"
+                disabled={nameBusy || !nameDraft.trim() || nameDraft.trim() === user.name}
+                style={{ ...styles.subtleBtn, color: "var(--vh2o-accent-soft)", opacity: nameBusy || !nameDraft.trim() || nameDraft.trim() === user.name ? 0.6 : 1 }}>
+                {nameBusy ? "Saving…" : "Save"}
+              </button>
+            </div>
+          </form>
+          {nameError && (
+            <p id={`vh2o-admin-user-name-error-${user.id}`} role="alert" style={{ margin: 0, color: "var(--vh2o-danger)", fontSize: 12 }}>{nameError}</p>
+          )}
+        </div>
+      )}
       <label htmlFor={`vh2o-admin-user-water-type-select-${user.id}`} style={{ ...styles.fieldLabel, marginBottom: -4 }}>Water type</label>
       <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
         <select
@@ -309,7 +405,7 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
           <option value="alkaline">Alkaline</option>
         </select>
       </div>
-      {!user.hasLogin && !user.anonymizedAt && (
+      {!user.hasLogin && !user.linkedTo && !user.anonymizedAt && (
         <form id={`vh2o-admin-user-email-form-${user.id}`} onSubmit={handleSaveEmail} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
           <label htmlFor={`vh2o-admin-user-email-input-${user.id}`} style={{ ...styles.fieldLabel, marginBottom: 0 }}>
             Email for app sign-in
@@ -351,6 +447,69 @@ export default function AdminUserRow({ user, onAdjust, onUndo, onViewHistory, on
             <p id={`vh2o-admin-user-email-error-${user.id}`} style={{ margin: 0, color: "var(--vh2o-danger)", fontSize: 12 }}>{emailError}</p>
           )}
         </form>
+      )}
+      {!user.anonymizedAt && (
+        <div id={`vh2o-admin-user-linked-${user.id}`} style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+          <span style={{ ...styles.fieldLabel, marginBottom: 0 }}>Linked accounts</span>
+          {user.linkedTo ? (
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
+              <span className="vh2o-admin-muted">
+                Linked to{" "}
+                <button id={`vh2o-admin-user-linked-to-btn-${user.id}`} type="button"
+                  onClick={() => onOpenCustomer(user.linkedTo)} style={{ ...styles.linkBtn, fontSize: 14 }}>
+                  #{user.linkedTo}
+                </button>
+                , which holds the sign-in email. The customer sees both accounts.
+              </span>
+              <button id={`vh2o-admin-user-unlink-self-btn-${user.id}`} type="button"
+                onClick={() => handleUnlink(user.id)} disabled={Boolean(linkBusy)}
+                style={{ ...styles.subtleBtn, opacity: linkBusy ? 0.6 : 1 }}>
+                {linkBusy === user.id ? "Unlinking…" : "Unlink"}
+              </button>
+            </div>
+          ) : (
+            <>
+              <span className="vh2o-admin-muted">
+                The same customer&apos;s other numbers (another water type, say). Their sign-in shows each
+                account&apos;s balance and history.
+              </span>
+              {linkedAccounts.map((customerId) => (
+                <div key={customerId} id={`vh2o-admin-user-linked-row-${user.id}-${customerId}`}
+                  style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                  <button id={`vh2o-admin-user-linked-open-btn-${user.id}-${customerId}`} type="button"
+                    onClick={() => onOpenCustomer(customerId)} style={{ ...styles.linkBtn, fontSize: 14, flex: 1, textAlign: "left" }}>
+                    #{customerId}
+                  </button>
+                  <button id={`vh2o-admin-user-unlink-btn-${user.id}-${customerId}`} type="button"
+                    onClick={() => handleUnlink(customerId)} disabled={Boolean(linkBusy)}
+                    style={{ ...styles.subtleBtn, opacity: linkBusy ? 0.6 : 1 }}>
+                    {linkBusy === customerId ? "Unlinking…" : "Unlink"}
+                  </button>
+                </div>
+              ))}
+              <form id={`vh2o-admin-user-link-form-${user.id}`} onSubmit={handleLink} style={{ display: "flex", gap: 8 }}>
+                <input
+                  id={`vh2o-admin-user-link-input-${user.id}`}
+                  aria-label={`Customer number to link to #${user.id}`}
+                  placeholder="Customer #"
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="off"
+                  value={linkDraft}
+                  onChange={(e) => { setLinkDraft(e.target.value.replace(/[^\d]/g, "")); setLinkError(""); }}
+                  style={{ ...styles.input, padding: "6px", marginBottom: 0, flex: 1, minWidth: 0 }}
+                />
+                <button id={`vh2o-admin-user-link-btn-${user.id}`} type="submit" disabled={!linkDraft || Boolean(linkBusy)}
+                  style={{ ...styles.subtleBtn, color: "var(--vh2o-accent-soft)", opacity: !linkDraft || linkBusy ? 0.6 : 1 }}>
+                  {linkBusy === "link" ? "Linking…" : "Link"}
+                </button>
+              </form>
+            </>
+          )}
+          {linkError && (
+            <p id={`vh2o-admin-user-link-error-${user.id}`} role="alert" style={{ margin: 0, color: "var(--vh2o-danger)", fontSize: 12 }}>{linkError}</p>
+          )}
+        </div>
       )}
       {!user.anonymizedAt && !isConfirmingDelete && (
         <button

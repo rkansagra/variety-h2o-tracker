@@ -2,7 +2,8 @@
 // The "ask the ledger" evals: each case in cases.ts is asked of the real model, which answers
 // through the real tool loop (assistant.ts) against the synthetic store (seed.sql). Costs API
 // money, so it isn't part of `npm test`: run `npm run eval:assistant` with ANTHROPIC_API_KEY set
-// (and optionally ASSISTANT_MODEL), or the "Assistant evals" GitHub Actions workflow.
+// (and optionally ASSISTANT_MODEL), or the "Assistant evals" GitHub Actions workflow, which signs in
+// keylessly through workload identity federation (the ANTHROPIC_FEDERATION_RULE_ID variables).
 // Results, including each answer, go to supabase/evals/results/latest.json.
 import { mkdirSync, writeFileSync } from "node:fs";
 import Anthropic from "@anthropic-ai/sdk";
@@ -11,15 +12,16 @@ import { DEFAULT_MODEL, runAssistant, type AssistantResult } from "../functions/
 import { buildCases, grade } from "./cases.ts";
 import { createEvalDb, type EvalDb } from "./evalDb.ts";
 
-const apiKey = process.env.ANTHROPIC_API_KEY;
+// Either a plain API key or workload identity federation; the SDK reads both from the environment.
+const hasCredentials = Boolean(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_FEDERATION_RULE_ID);
 const model = process.env.ASSISTANT_MODEL || DEFAULT_MODEL;
 const now = new Date();
 
 let evalDb: EvalDb;
 const results: Array<{ id: string; kind: string; question: string; failures: string[] } & Partial<AssistantResult>> = [];
 
-describe.skipIf(!apiKey)(`assistant evals (${model})`, () => {
-  const client = new Anthropic({ apiKey });
+describe.skipIf(!hasCredentials)(`assistant evals (${model})`, () => {
+  const client = new Anthropic();
 
   beforeAll(async () => {
     evalDb = await createEvalDb();

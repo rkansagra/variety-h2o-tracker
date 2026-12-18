@@ -15,8 +15,9 @@ function entryTitle(entry) {
 // that day's entries with their time, the staff note, and the balance after. Used by Home's
 // recent list and the full /history page; `idPrefix` keeps each one's DOM IDs stable
 // (TEST_IDS.md). `headingLevel` keeps the outline unbroken: 3 under Home's "Recent activity" (an
-// h2), 2 directly under /history's page title (an h1).
-export default function LedgerDayList({ entries, idPrefix, headingLevel = 3 }) {
+// h2), 2 directly under /history's page title (an h1). `accountLabelFor` (for a customer with
+// linked accounts) names the account each entry is on, after its time.
+export default function LedgerDayList({ entries, idPrefix, headingLevel = 3, accountLabelFor }) {
   const DayHeading = `h${headingLevel}`;
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
@@ -45,6 +46,9 @@ export default function LedgerDayList({ entries, idPrefix, headingLevel = 3 }) {
                     </div>
                     <div id={`${idPrefix}-time-${entry.id}`} style={styles.notificationTime}>
                       {storeTime(entry.timestamp)}
+                      {accountLabelFor && (
+                        <span id={`${idPrefix}-account-${entry.id}`}> · {accountLabelFor(entry)}</span>
+                      )}
                     </div>
                     {entry.note && (
                       <div id={`${idPrefix}-note-${entry.id}`} style={{ ...styles.notificationDetails, fontStyle: "italic", overflowWrap: "anywhere" }}>
